@@ -20,6 +20,10 @@ when that copy is stale.
   model rewrites them so each beat names the character and the action is his — no more
   camera directions on a lone body part. The previous `shots.json` is archived first, a
   shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **A second motion model: Wan 2.2 TI2V-5B.** One transformer instead of a
+  high/low pair, loaded from a 3.2 GB GGUF through Comfy's own nodes; a job asks
+  for it with model: ti2v5b. The graph checks the node classes it needs before
+  submitting, so a missing custom node reads as a sentence.
 - **The look is editable in the app.** Who is in the film, the identity paragraph and the
   style live on the project and are used by keyframes, motion and the Director; the
   panel says so where you type.
