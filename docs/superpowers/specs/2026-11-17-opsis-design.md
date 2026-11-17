@@ -187,6 +187,61 @@ subprocess and one pass.
 | film | `assemble.py` |
 | packaging, CI, guards | Rhapsode `packaging/`, `.github/workflows/windows.yml`, `proc.py` |
 
+## Pipeline ownership (open question 1)
+
+The render scripts hardcode `BASE`, the `batch\<tag>` layout and absolute
+interpreter paths, and `assemble.py` re-encodes every shot on every run, so
+"re-cut only the affected shot" is a change to it either way. Three ways to hold
+the code:
+
+- **(a) Invoke in place — recommended.** `C:\Apps\FaradayFilm\pipeline` stays the
+  single home. Opsis adds only opt-in flags (`--beats 3_2,3_3`, `--force`,
+  awareness of `takes.json`/`edits.json`) and never changes default behaviour, so
+  `run_chapter.py` and the night batch keep working exactly as they do. The Opsis
+  repo contains the app, not a second copy of the pipeline.
+- **(b) Vendor a copy** into `opsis/pipeline/` and evolve that freely; FaradayFilm
+  freezes. No risk to the existing workflow, but two copies of six tuned scripts
+  drift apart and a fix has to be made twice.
+- **(c) Third home** — move the shared scripts into a `faraday-core` package both
+  projects import. Cleanest long term, most work now.
+
+## Provisioning (open question 2)
+
+Every stage runs from an interpreter that already exists on this box, and two of
+them live under `%TEMP%\opencode\…`:
+
+| stage | interpreter / asset |
+|---|---|
+| keyframes (klein) | `%TEMP%\opencode\klein-spike\.venv` |
+| narration (Chatterbox) | `%TEMP%\opencode\chatterbox-spike\.venv` |
+| motion (Comfy A14B) | `C:\Apps\FaradayFilm\comfy\.venv` + ComfyUI |
+| storyboard lane (Qwen3) | `C:\Apps\Llama Fork\llama-server.exe` |
+| Faraday assets | `FaradayFilm\faraday_portrait.png`, `FaradayFilm\voices\…` |
+
+**Box-only for 0.1 — recommended:** Opsis points at these through a single
+`paths.json`, health-checks each one, and shows "not installed" in the cockpit
+instead of failing a job. M6 ships a portable folder plus installer for *this*
+machine's prerequisites.
+
+**Shippable instead:** needs a `setup.ps1` that builds the two venvs and fetches
+weights — a milestone of its own, and the Temp venvs must be re-homed outside
+`%TEMP%` first.
+
+## Look and voice (open question 3)
+
+`render_keyframes_id.py` hardcodes the Faraday identity paragraph,
+`render_narration.py` hardcodes `voices\faraday_ref.wav`, and `shots_verbatim.py` +
+`beats.py` hardcode the 1940s-cel style and a Faraday system prompt. Ingest promises
+any book, so something has to carry the look.
+
+**Per-project — recommended:** ingest captures four things into `project.json`
+(portrait/reference image, reference voice WAV, one style sentence, one subject
+line) and every job spec carries them, with the two Qwen prompts parameterised.
+Cheap now, a schema migration later.
+
+**One house style:** the Faraday look and voice, replaceable by hand on disk, with
+the UI saying so. Cheaper, but every new book looks like Faraday.
+
 ## Milestones
 
 **M1 Ingest → project (CPU only).** Drop a PDF/EPUB/TXT/MD/HTML or paste text;
@@ -229,16 +284,41 @@ per-user, no UAC), version info, icon, CI green.
 - **The UI is plain HTML/CSS/JS** served by FastAPI, no framework, matching
   Rhapsode's `web/`.
 
-## Open questions
+## Settled at review (builder check, 2026-11-17)
 
-1. Does ingest need to *show* the chapter split before storyboarding (a "review the
-   segmentation" step), or is it fire-and-forget with chapters editable later?
-2. Storyboarding needs the Qwen3 lane (GPU). Should M2's cockpit work on a chapter
-   with no shots yet (i.e. does the cockpit ever open before storyboarding), or does
-   the timeline always imply a storyboarded chapter?
-3. When a beat has several takes and nothing is chosen yet, should assemble use
-   take 0 silently or refuse and flag the beat?
-4. Should the worker own Comfy's lifecycle (start/stop, port ownership) or assume a
-   Comfy already running and only queue to it?
-5. Is a per-project disk quota / cleanup behaviour wanted (frames and clips add up
-   fast: this one chapter is ~1.2 GB)?
+- **Takes append, never renumber.** A new candidate is `mNN_K_tN.mp4` with the next
+  free `N`; `takes.json.current` is the only pointer that moves. Nothing is renamed
+  when you switch takes, so a file name always means the same render.
+- **Keyframes are versioned too.** A re-render writes `shotNN_bK_vN.png` and the
+  beat's motion is flagged *stale* (a visible badge on the timeline, never an
+  automatic delete). A keyframe without a version suffix is version 0, so existing
+  workspaces open unchanged.
+- **Voice is shot-scoped.** `shotNN.wav` is per shot and `segcut.plan()` derives that
+  shot's beat cuts from it, so re-rendering voice re-times the shot and everything
+  after it. The cockpit accepts that: the timeline is always recomputed from the WAV,
+  the affected shot is marked *re-planned*, and the film is marked *stale* until
+  re-assembled. No attempt to pin a synthesis duration in v1.
+- **A job may cover a region.** `job.target.beats` is a list (`["03_2","03_3"]`), not
+  a single beat; the worker runs one subprocess per kind over the whole list where
+  the CLI allows it, so marking 30 beats is not 30 model loads. Keeping an interpreter
+  warm across jobs is a later optimisation, not a v1 requirement.
+- **`edits.json` semantics.** `trim` is an in/out on the *take's content* before
+  stretching; the beat's on-screen length always comes from the narration cut, so a
+  trim can never desync audio. `freeze` holds the last frame for the full narration
+  cut.
+- **Assemble is a job kind**, not an HTTP request, so a long re-cut cannot time out a
+  web call and its progress is visible like any other job.
+- **The player plays the film, or the clip, or says why not.** If an assembled mp4
+  exists and is newer than every take and edit, the playhead scrubs it. Otherwise the
+  player shows the clip under the playhead and the film is badged *stale*. A light
+  preview proxy is a later milestone, not M2.
+- **The rendered unit is a part, not a book chapter.** `project.json` stores parts
+  (paragraph ranges) — the pipeline has only ever rendered ranges (the existing
+  workspace is paragraphs 1–13 of a 139-paragraph chapter). A part defaults to the
+  whole chapter when the chapter is short. The left rail is chapters → parts.
+
+## Open (yours)
+
+1. **Whose pipeline code is it?** See "Pipeline ownership" below.
+2. **Is Opsis box-only for 0.1, or does it have to run on a fresh Windows box?**
+3. **One house look and voice, or per-project cast and style?**
