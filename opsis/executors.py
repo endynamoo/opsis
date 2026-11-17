@@ -18,7 +18,7 @@ from pathlib import Path
 from . import comfy as comfy_service
 from . import (continuity as continuity_mod, jobs, lane as lane_service, proc,
                store, takes, workspace)
-from .pipeline import a14b, director as director_mod
+from .pipeline import a14b, director as director_mod, ti2v
 from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
@@ -151,6 +151,9 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         return cast(value) if cast is not None else value
 
     frames_setting = setting("frames", 0)
+    model_kind = str(params.get("model") or defaults.get("model") or "a14b").lower()
+    use_ti2v = model_kind in ("ti2v", "ti2v5b", "5b", "ti2v-5b")
+
     config = a14b.MotionConfig(
         frames=frames_setting or 97,
         steps=setting("steps", 4),
@@ -160,11 +163,23 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         use_lora=bool(params.get("use_lora", True)),
     )
     quant = params.get("quant") or defaults.get("quant")
-    if quant:
+    if quant and not use_ti2v:
         from dataclasses import replace
 
         high, low = a14b.models_for(str(quant))
         config = replace(config, high_model=high, low_model=low)
+
+    ti2v_config = ti2v.Ti2vConfig(
+        frames=frames_setting or 97,
+        steps=setting("steps", 20),
+        width=setting("width", 832),
+        height=setting("height", 480),
+        cfg=float(params.get("cfg") or 5.0),
+    )
+    if params.get("unet"):
+        from dataclasses import replace
+
+        ti2v_config = replace(ti2v_config, unet=str(params["unet"]))
     if params.get("high_model"):
         from dataclasses import replace
 
@@ -203,16 +218,36 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
                                     beat_text, look.get("identity", ""))
         seed = int(params.get("seed") or (42 + beat_number))
         if not frames_setting:
-            config = _with_frames(config, wanted.get(target) or 6.0)
+            if use_ti2v:
+                from dataclasses import replace
 
-        graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
-                           prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
+                ti2v_config = replace(
+                    ti2v_config, frames=ti2v.frames_for(wanted.get(target) or 6.0,
+                                                        cap=ti2v_config.frames))
+            else:
+                config = _with_frames(config, wanted.get(target) or 6.0)
+
+        if use_ti2v:
+            missing = comfy.has_nodes(ti2v.required_nodes(ti2v_config))
+            if missing:
+                raise ExecutorUnavailable(
+                    "Comfy is missing node classes this graph needs: "
+                    + ", ".join(missing))
+            graph = ti2v.build(ti2v_config, image=image_name, prompt=prompt,
+                               seed=seed,
+                               prefix=f"opsis5b_{folder.name}_s{shot_number:02d}_b{beat_number}")
+        else:
+            graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
+                               prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
         prompt_id = comfy.submit(graph)
         produced = comfy.wait(prompt_id)
 
-        index = _reserve_take(folder, shot_number, beat_number, seed,
-                              {"tier": "fast", "frames": config.frames,
-                               "steps": config.steps, "swap": config.blocks_to_swap})
+        index = _reserve_take(folder, shot_number, beat_number, seed, {
+            "tier": "5b" if use_ti2v else "fast",
+            "frames": ti2v_config.frames if use_ti2v else config.frames,
+            "steps": ti2v_config.steps if use_ti2v else config.steps,
+            "swap": 0 if use_ti2v else config.blocks_to_swap,
+        })
         name = f"m{shot_number:02d}_{beat_number}_t{index}.mp4"
         target_path = folder / "motion" / name
         target_path.parent.mkdir(parents=True, exist_ok=True)

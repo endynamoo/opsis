@@ -38,7 +38,8 @@ def _keyframe_source() -> Path:
 
 
 def build(cfg, *, frames: int, steps: int, swap: int, seconds: float,
-          quant: str | None = None, clean: bool = False) -> tuple[Path, dict]:
+          quant: str | None = None, model: str | None = None,
+          clean: bool = False) -> tuple[Path, dict]:
     if clean:                       # a throwaway: clear old probes, tolerating open logs
         for old in cfg.projects_dir.glob("vram-probe*"):
             shutil.rmtree(old, ignore_errors=True)
@@ -70,10 +71,13 @@ def build(cfg, *, frames: int, steps: int, swap: int, seconds: float,
                             "subject": "Faraday at the bench"}
     project.save()
 
+    params = {"frames": frames, "steps": steps, "blocks_to_swap": swap}
+    if quant:
+        params["quant"] = quant
+    if model:
+        params["model"] = model
     job = jobs.create(project.dir, "motion", ["01_0"], part_id="probe-p1",
-                      params=({"frames": frames, "steps": steps,
-                               "blocks_to_swap": swap}
-                              | ({"quant": quant} if quant else {})))
+                      params=params)
     return project.dir, job
 
 
@@ -85,6 +89,8 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=4.5)
     parser.add_argument("--quant", default=None,
                         help="model quant suffix, e.g. Q3_K_M (default: the config's files)")
+    parser.add_argument("--model", default=None,
+                        help="a14b (default) or ti2v5b")
     parser.add_argument("--clean", action="store_true", help="delete older probe projects first")
     args = parser.parse_args()
 
@@ -92,10 +98,11 @@ def main() -> int:
     cfg.ensure_dirs()
     project_dir, job = build(cfg, frames=args.frames, steps=args.steps,
                              swap=args.swap, seconds=args.seconds, quant=args.quant,
-                             clean=args.clean)
+                             model=args.model, clean=args.clean)
     print(f"project: {project_dir}")
     print(f"job:     {job['id']}  frames={args.frames} steps={args.steps} "
-          f"swap={args.swap} quant={args.quant or 'default'}")
+          f"swap={args.swap} quant={args.quant or 'default'} "
+          f"model={args.model or 'a14b'}")
     print(f"watch:   {project_dir / 'jobs' / (job['id'] + '.json')}")
     return 0
 
