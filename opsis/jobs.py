@@ -13,8 +13,15 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
+
+# Writes are serialised inside a process (threads racing for one job) and retried
+# across processes: on Windows an os.replace can fail while another reader holds
+# the destination open, which shows up as WinError 5.
+_WRITE_LOCK = threading.Lock()
+ROTATE_ATTEMPTS = 6
 
 KINDS = ("keyframes", "motion", "voice", "assemble")
 FINISHED = ("done", "failed", "cancelled")
@@ -69,8 +76,17 @@ def create(project_dir: Path, kind: str, targets: list[str], *,
 def _write(project_dir: Path, job: dict) -> None:
     path = _path(project_dir, job["id"])
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(job, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    payload = json.dumps(job, indent=1, ensure_ascii=False)
+    with _WRITE_LOCK:
+        tmp.write_text(payload, encoding="utf-8")
+        for attempt in range(ROTATE_ATTEMPTS):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == ROTATE_ATTEMPTS - 1:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
 
 
 def load(project_dir: Path, job_id: str) -> dict:
