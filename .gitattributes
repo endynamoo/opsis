@@ -1,0 +1,17 @@
+# Normalise line endings so a Windows checkout and a Linux CI agree.
+* text=auto eol=lf
+
+# PowerShell runs fine either way; keep it CRLF-friendly but plain ASCII is the rule.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.sh  text eol=lf
+
+# Binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.mp4 binary
+*.wav binary
+*.gguf binary
+*.safetensors binary

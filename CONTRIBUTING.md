@@ -1,85 +1,47 @@
 # Contributing
 
-Opsis is one person directing AI agents. These rules exist so that "it works" is a
-verifiable claim rather than a hopeful one, and so the build you are running is always
-identifiable.
-
 ## The loop
 
 ```
-issue ──▶ branch ──▶ pull request ──▶ CI green ──▶ merge to main
-                                                    │
-                                    main ──ff──▶ testing ──ff──▶ stable (+ tag)
+feat/*  ──PR/ff──▶  main  ──ff──▶  testing  ──ff──▶  stable
+                     │                               │
+                     └── CI on every push ───────────┘  known-good-<date> tag
 ```
 
-One direction only. `main` receives new work, `testing` freezes it for QA, `stable` is
-what ships. Full detail, including hotfix and rollback: [`docs/BRANCHING.md`](docs/BRANCHING.md).
-
-**Never push to `testing` or `stable` by hand.** Use `scripts/promote.ps1`; it enforces a
-clean tree and fast-forward-only, which is what keeps every promotion reversible.
+Work on a feature branch cut from `main`, fast-forward it into `main`, and let CI run.
+Promotions are fast-forward only; every promotion to `stable` gets an annotated
+`known-good-YYYY.MM.DD` tag as the rollback anchor. The full loop, including hotfixes
+and rollback, is in [docs/BRANCHING.md](docs/BRANCHING.md); `scripts/promote.ps1 -DryRun`
+previews a promotion.
 
 ## Before you push
 
 ```powershell
-python -m unittest discover -s tests -t . -v
+& ".venv\Scripts\python.exe" -m unittest discover -s tests -t . -v
 ```
 
-CI runs the same suite on `windows-latest` for every push to `main`, `testing` and `stable`.
-If it is red, nothing gets promoted — fix forward, do not force.
+190 tests, no GPU, no ComfyUI, no models. If your change needs a card to test, write the
+test against a fake and say in the PR what remains unverified — this project has a
+standing debt of exactly that kind, and it is tracked in [docs/STATUS.md](docs/STATUS.md).
 
-## Commits
+## House rules
 
-[Conventional Commits](https://www.conventionalcommits.org/): `feat(segment): …`,
-`fix(ingest): …`, `docs: …`, `chore: …`, `test: …`.
+1. **Subprocesses only through `opsis/proc.py`** — `tests/test_spawn_guard.py` fails the
+   suite otherwise (`opsis/pipeline/` is exempt; it is vendored pipeline code).
+2. **`.ps1` files are ASCII** — PowerShell 5.1 reads BOM-less UTF-8 as ANSI.
+3. **Never hold a GPU context in the server.** Rendering belongs to the worker and the
+   executors.
+4. **Writes to shared files are atomic and retried** — `os.replace` plus a retry loop;
+   Windows refuses the replace while another reader holds the file open.
+5. **Licences are part of the product** — dependencies MIT/Apache-2.0/BSD
+   (`tools/license_audit.py`), weights with a declared permissive licence
+   (`tools/model_audit.py`, recorded in `docs/models.md`).
+6. **Keep user data out of git** — `.mp4`, `.wav`, `projects/`, `*_audit.txt`.
 
-- One logical change per commit. If the message needs an "and", split it.
-- The body says **why**, not what — the diff already says what.
-- Never commit: `.venv/`, `__pycache__/`, `*.log`, `projects/`, `build/`, `dist/`, or model
-  weights. They are gitignored; keep them that way.
+## Style
 
-## Pull requests
-
-Even solo, open a PR: it gives you a diff to read, a CI verdict, and a record of intent.
-
-A PR is mergeable when:
-
-- it does one thing, and the title says which;
-- the description states **what you verified** and how (not "tests pass" — which tests);
-- CI is green on the head commit;
-- nothing outside the stated scope changed. A drive-by refactor belongs in its own PR.
-
-## Releases
-
-```powershell
-.\scripts\promote.ps1 -To testing
-.\scripts\promote.ps1 -To stable -Tag "what you actually verified"
-```
-
-Then publish the version:
-
-```powershell
-gh release create v0.2.0 --target stable --generate-notes --title "v0.2.0"
-```
-
-`v*` tags are the product version (semantic versioning); `known-good-<date>` tags are the QA
-anchor for every promotion to `stable`. Both are immutable — annotate them with what was
-checked, not what you hope.
-
-## Working with agents
-
-An agent may branch, commit and open a PR against `main`. It may **not** promote to
-`testing` or `stable` — that is a judgement call about readiness, not correctness.
-
-When reviewing agent work, in this order: diff size → files touched → tests added *or
-changed* (an agent quietly deleting a failing test is the most common cheat) → CI → whether
-the description matches the diff.
-
-Ask for evidence: the test output, the screenshot, the `git diff --stat`. "Done" without
-evidence is not done.
-
-## Where things live
-
-- `docs/BRANCHING.md` — the ladder, hotfixes, rollback.
-- `AGENTS.md` — durable rules for automated agents.
-- `docs/models.md`, `docs/licenses.md` — model stack, quantisation, licensing.
-- `docs/superpowers/` — design specs.
+- Python 3.12, standard library first, no framework in the UI.
+- Comments explain *why*; the code says what.
+- Tests are `unittest`, named for the behaviour (`test_switching_the_take_changes_the_film`),
+  and they assert the thing the user would notice.
+- New modules get a docstring that says what they are for and what they refuse to do.

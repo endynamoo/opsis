@@ -64,11 +64,18 @@ swapped block still crosses PCIe each step. Sizing down only pays when you also
 **lower `blocks_to_swap`** so the smaller model fits more completely.
 
 ## Efficiency workflow (in order of value)
+
 1. **4 steps, not 6** — the LoRA is distilled for 4 (2 high + 2 low). ~30% off every render, no download.
 2. **fp8 text encoder** — 10.58 GB → 6.27 GB at the encode peak. Already on disk.
 3. **Right model for the job** — Wan 2.2 **TI2V-5B** (Apache-2.0, already on disk) is roughly 2–3× cheaper per second of video. Use it where the beat is long and the motion is simple; keep A14B where hands and faces matter.
 4. **Quant down to fit** — Q3_K_M + `blocks_to_swap` 12–16, not Q4_K_M + 20. Expect a modest gain, not a doubling.
 5. **Frames/resolution last** — 97 frames at 832×480 is already the low end for this model; going lower costs visible quality.
+
+**What the code does today** — `opsis/pipeline/a14b.py` defaults: 4 steps (2 + 2),
+97 frames, `blocks_to_swap=20`, LoRA on, the fp8 text-encoder file with the loader's
+`precision` left at `bf16` (the proven value — see the open question in
+[STATUS.md](STATUS.md)). Every one of those is a `MotionConfig` field or a job `params`
+entry, so the benchmark matrix below is a parameter change, not a code change.
 
 ## Benchmark matrix (agreed, waiting for a free GPU)
 
