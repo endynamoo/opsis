@@ -46,6 +46,8 @@ when that copy is stale.
 
 ### Fixed
 
+- A render whose ComfyUI disappears now says "Comfy stopped answering" instead of
+  surfacing a raw connection error.
 - Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
 - Starting the worker no longer leaves stale copies running: an old worker keeps the
   modules it loaded, so Comfy reports every node as cached and "renders" in 0.01 s.
