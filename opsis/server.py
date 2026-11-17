@@ -130,6 +130,24 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     def get_project(pid: str):
         return _project_payload(cfg, _load(pid))
 
+    @app.patch("/api/projects/{pid}/look")
+    def update_look(pid: str, style: str | None = Form(None),
+                    subject: str | None = Form(None),
+                    identity: str | None = Form(None),
+                    image: str | None = Form(None),
+                    voice: str | None = Form(None),
+                    director: str | None = Form(None)):
+        project = _load(pid)
+        look = project.data.setdefault("look", {})
+        for key, value in (("style", style), ("subject", subject),
+                           ("identity", identity), ("image", image), ("voice", voice)):
+            if value is not None:
+                look[key] = value
+        if director is not None:
+            project.data.setdefault("prompts", {})["director"] = director
+        project.save()
+        return _project_payload(cfg, project)
+
     @app.get("/api/projects/{pid}/text")
     def get_text(pid: str):
         project = _load(pid)

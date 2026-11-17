@@ -41,6 +41,14 @@ class WebAssetsTest(unittest.TestCase):
         for route in ("/api/health", "/api/projects"):
             self.assertIn(route, js)
 
+    def test_the_director_panel_and_button_exist(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        for element in ("look-subject", "look-identity", "look-style", "look-save"):
+            self.assertIn(f'id="{element}"', html)
+        self.assertIn("Rewrite beats", js)
+        self.assertIn("/look", js)
+
 
 if __name__ == "__main__":
     unittest.main()
