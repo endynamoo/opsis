@@ -18,7 +18,8 @@ from dataclasses import dataclass
 class Ti2vConfig:
     unet: str = "Wan2.2-TI2V-5B-Q4_K_M.gguf"
     loader: str = "UnetLoaderGGUF"      # "UNETLoader" if a safetensors build is used
-    text_encoder: str = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+    text_encoder: str = "umt5-xxl-encoder-Q4_K_M.gguf"
+    text_loader: str = "CLIPLoaderGGUF"  # "CLIPLoader" for the fp8 safetensors build
     vae: str = "wan2.2_vae.safetensors"
     width: int = 832
     height: int = 480
@@ -37,7 +38,7 @@ class Ti2vConfig:
 
 def required_nodes(config: Ti2vConfig | None = None) -> list[str]:
     config = config or Ti2vConfig()
-    return [config.loader, "ModelSamplingSD3", "CLIPLoader", "VAELoader",
+    return [config.loader, config.text_loader, "ModelSamplingSD3", "VAELoader",
             "CLIPTextEncode", "LoadImage", "WanImageToVideo", "KSampler",
             "VAEDecode", "VHS_VideoCombine"]
 
@@ -49,7 +50,7 @@ def build(config: Ti2vConfig, *, image: str, prompt: str, seed: int,
         "1": {"class_type": config.loader, "inputs": {"unet_name": config.unet}},
         "2": {"class_type": "ModelSamplingSD3",
               "inputs": {"model": ["1", 0], "shift": config.shift}},
-        "3": {"class_type": "CLIPLoader",
+        "3": {"class_type": config.text_loader,
               "inputs": {"clip_name": config.text_encoder, "type": "wan"}},
         "4": {"class_type": "VAELoader", "inputs": {"vae_name": config.vae}},
         "5": {"class_type": "CLIPTextEncode",
