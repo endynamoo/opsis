@@ -126,24 +126,14 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Added**
 
+- **Continuity checking.** *Check continuity* reads a part's beats, pulls out what earlier chapters established — who is present, how they look, what they wear or carry, where a prop is, time of day, what someone knows — and flags the beats that contradict it. Each finding names the conflict, its severity and the earlier beat it came from; clicking the source selects that beat in the timeline. Findings never block an assemble or a render. The fact ledger lives in the project (`continuity/facts.json`), so re-running a part costs one model pass over its beats and never duplicates what it already knows.
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
 - **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local model rewrites them so each beat names the character and the action is his — no more camera directions on a lone body part. The previous `shots.json` is archived first, a shot it cannot fix keeps the beats it had, and the job says which shots it refused.
 - **The look is editable in the app.** Who is in the film, the identity paragraph and the style live on the project and are used by keyframes, motion and the Director; the panel says so where you type.
 
 **Changed**
 
-- The motion prompt is composed so the action belongs to the character rather than to the scene.
-- The Director keeps the beats inside the film's palette and keeps his face visible.
-- Motion defaults to the Q3_K_M quant, the one the render path was proven on.
-
-**Fixed**
-
-- Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
-- Starting the worker no longer leaves stale copies running: an old worker keeps the modules it loaded, so Comfy reports every node as cached and "renders" in 0.01 s.
-
-**Tests**
-
-- Motion tests run against their own fake Comfy checkout; the test client moved to httpx2.
+- A job cancelled while it is running now stays cancelled, instead of being recorded as done or failed when the executor returns.
 
 ### 0.1.1 - 2026-11-17
 
@@ -151,6 +141,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 12 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 18 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

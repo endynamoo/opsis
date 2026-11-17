@@ -23,8 +23,12 @@ from pathlib import Path
 _WRITE_LOCK = threading.Lock()
 ROTATE_ATTEMPTS = 6
 
-KINDS = ("keyframes", "motion", "voice", "assemble", "director")
+KINDS = ("keyframes", "motion", "voice", "assemble", "director", "continuity")
 FINISHED = ("done", "failed", "cancelled")
+
+
+class Cancelled(RuntimeError):
+    """Raised by a running job that noticed its own record was cancelled."""
 
 
 def _now() -> str:

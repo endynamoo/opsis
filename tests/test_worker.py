@@ -95,6 +95,33 @@ class WorkerTest(unittest.TestCase):
         worker.run_once(self.cfg, lambda *a: "ok")
         self.assertFalse((self.project_dir / "jobs" / f"{job['id']}.claim").exists())
 
+    def test_a_job_cancelled_while_running_stays_cancelled(self):
+        holder = {}
+
+        def executor(project_dir, job, cfg):
+            jobs.cancel(project_dir, holder["id"])
+            return "finished anyway"
+
+        job = jobs.create(self.project_dir, "continuity", ["all"], part_id="ch01-p1")
+        holder["id"] = job["id"]
+        finished = worker.run_once(self.cfg, executor)
+        self.assertEqual(finished["state"], "cancelled")
+        self.assertEqual(jobs.load(self.project_dir, job["id"])["state"], "cancelled")
+        log = (self.project_dir / "jobs" / f"{job['id']}.log").read_text(encoding="utf-8")
+        self.assertIn("cancelled", log)
+
+    def test_a_cancelled_job_that_then_raises_is_still_cancelled(self):
+        holder = {}
+
+        def executor(project_dir, job, cfg):
+            jobs.cancel(project_dir, holder["id"])
+            raise jobs.Cancelled("stopped between beats")
+
+        job = jobs.create(self.project_dir, "continuity", ["all"], part_id="ch01-p1")
+        holder["id"] = job["id"]
+        finished = worker.run_once(self.cfg, executor)
+        self.assertEqual(finished["state"], "cancelled")
+
     def test_run_forever_drains_the_queue_and_stops(self):
         for beat in ("01_0", "01_1", "01_2"):
             jobs.create(self.project_dir, "motion", [beat])
