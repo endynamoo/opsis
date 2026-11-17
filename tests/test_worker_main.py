@@ -60,6 +60,13 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("/IT", text)
         self.assertIn("OpsisWorker", text)
 
+    def test_task_script_leaves_exactly_one_worker(self):
+        """A stale worker keeps serving old modules; Comfy then 'renders' in 0.01 s."""
+        text = (ROOT / "scripts" / "install_worker_task.ps1").read_text(encoding="utf-8")
+        self.assertIn("opsis.worker_main", text)
+        self.assertIn("Stop-Process", text)
+        self.assertIn("/End", text)
+
 
 if __name__ == "__main__":
     unittest.main()
