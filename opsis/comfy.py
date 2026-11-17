@@ -134,8 +134,19 @@ class Comfy:
     def wait(self, prompt_id: str, *, timeout: float = 1800.0,
              poll: float = 5.0) -> Path:
         deadline = time.time() + timeout
+        missed = 0
         while time.time() < deadline:
-            entry = self.history(prompt_id)
+            try:
+                entry = self.history(prompt_id)
+            except Exception as exc:  # noqa: BLE001 - connection refused lands here
+                missed += 1
+                if missed >= 3:
+                    raise ComfyError(
+                        f"Comfy stopped answering while {prompt_id} was rendering "
+                        f"({exc})") from exc
+                time.sleep(poll)
+                continue
+            missed = 0
             if entry:
                 status = (entry.get("status") or {}).get("status_str")
                 if status == "error":
