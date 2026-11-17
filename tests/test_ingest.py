@@ -3,6 +3,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from opsis import ingest, ocr
 
@@ -132,6 +133,21 @@ class ExtractTest(unittest.TestCase):
         path = self._write("a.png", buffer.getvalue())
         text = "".join(ch for ch in ingest.extract(path).upper() if ch.isalnum())
         self.assertIn("IMAGETEXT", text)
+
+    def test_short_text_layer_survives_without_ocr(self):
+        """CI has no OCR: a page with a few characters must keep them."""
+        path = self._write("title.pdf", _make_pdf("Title Page"))
+        with mock.patch.object(ingest.ocr, "available", return_value=False):
+            self.assertIn("Title Page", ingest.extract(path))
+
+    def test_scan_without_ocr_says_so(self):
+        from PIL import Image
+
+        path = self.dir / "scan.pdf"
+        Image.new("RGB", (200, 200), "white").save(str(path), "PDF")
+        with mock.patch.object(ingest.ocr, "available", return_value=False):
+            with self.assertRaises(ingest.NeedsOcr):
+                ingest.extract(path)
 
     def test_unsupported_suffix(self):
         path = self._write("a.xyz", "whatever")

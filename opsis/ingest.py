@@ -96,10 +96,17 @@ def _pdf_pages_to_text(path: Path) -> str:
                 text = ""
             if len(text.strip()) < MIN_CHARS_PER_PAGE:
                 # A short text layer may be a title page or a stray page number on a
-                # scan: ask OCR, and keep whichever reading has more text.
-                ocr_text = _ocr_pdf_page(page, index) or ""
-                if len(ocr_text.strip()) > len(text.strip()):
-                    text = ocr_text
+                # scan: ask OCR, and keep whichever reading has more text. With no OCR
+                # backend, keep whatever the text layer gave us unless it is empty.
+                if ocr.available():
+                    ocr_text = _ocr_pdf_page(page, index) or ""
+                    if len(ocr_text.strip()) > len(text.strip()):
+                        text = ocr_text
+                elif len(text.strip()) < 3:
+                    raise NeedsOcr(
+                        "This PDF page has no text layer and no OCR backend is installed "
+                        "(Windows.Media.Ocr language pack needed)."
+                    )
             if text.strip():
                 chunks.append(_paragraphs(text))
             page.close()
