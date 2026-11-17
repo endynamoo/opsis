@@ -88,6 +88,16 @@ class Comfy:
         raise ComfyError(f"ComfyUI did not answer on {self.base_url} within {timeout:.0f}s")
 
     # -- work ----------------------------------------------------------
+    def has_nodes(self, names: list[str]) -> list[str]:
+        """Node classes Comfy does not have. Empty when it cannot tell."""
+        try:
+            info = self.get_json(f"{self.base_url}/object_info", timeout=30.0)
+        except Exception:
+            return []
+        if not isinstance(info, dict) or not info:
+            return []
+        return [name for name in names if name not in info]
+
     def submit(self, graph: dict) -> str:
         try:
             response = self.post_json(f"{self.base_url}/prompt", {"prompt": graph})

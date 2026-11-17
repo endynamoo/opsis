@@ -128,6 +128,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
 - **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local model rewrites them so each beat names the character and the action is his — no more camera directions on a lone body part. The previous `shots.json` is archived first, a shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **A second motion model: Wan 2.2 TI2V-5B.** One transformer instead of a high/low pair, loaded from a 3.2 GB GGUF through Comfy's own nodes; a job asks for it with model: ti2v5b. The graph checks the node classes it needs before submitting, so a missing custom node reads as a sentence.
 - **The look is editable in the app.** Who is in the film, the identity paragraph and the style live on the project and are used by keyframes, motion and the Director; the panel says so where you type.
 
 **Changed**
@@ -139,11 +140,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Fixed**
 
 - Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
-- Starting the worker no longer leaves stale copies running: an old worker keeps the modules it loaded, so Comfy reports every node as cached and "renders" in 0.01 s.
-
-**Tests**
-
-- Motion tests run against their own fake Comfy checkout; the test client moved to httpx2.
 
 ### 0.1.1 - 2026-11-17
 
@@ -151,6 +147,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 12 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 14 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
