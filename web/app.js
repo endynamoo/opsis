@@ -292,6 +292,7 @@ function selectBeat(index, options = {}) {
   const kindClass = handling.kind === "fits" ? "ok" : handling.kind === "missing" ? "warn" : "warn";
   $("#c-pane-title").textContent = `Shot ${entry.shot.i} · beat ${entry.beat.k}`;
   $("#c-pane-body").innerHTML = `
+    <div class="takes">${renderTakes(entry)}</div>
     <div class="kv">wanted<b>${entry.beat.wanted_secs.toFixed(2)} s</b></div>
     <div class="kv">clip<b class="${entry.beat.clip ? "" : "warn"}">${entry.beat.clip || "none"}</b></div>
     <div class="kv">clip length<b>${entry.beat.clip_secs !== null ? entry.beat.clip_secs.toFixed(2) + " s" : "—"}</b></div>
@@ -300,6 +301,49 @@ function selectBeat(index, options = {}) {
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
     <div class="kv">shot audio<b>${entry.shot.audio_secs.toFixed(1)} s</b></div>
     <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>`;
+
+  const grid = $("#c-pane-body .takes");
+  if (grid) {
+    grid.querySelectorAll(".take").forEach((cell) => {
+      cell.onclick = () => pickTake(entry, Number(cell.dataset.index));
+    });
+  }
+}
+
+function renderTakes(entry) {
+  const takes = entry.beat.takes || [];
+  if (!takes.length) return `<p class="empty">no takes rendered yet</p>`;
+  const current = entry.beat.current_take || 0;
+  return takes.map((take) => {
+    const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
+    const secs = take.secs !== null && take.secs !== undefined
+      ? `${Number(take.secs).toFixed(2)} s` : "";
+    return `<div class="take${take.index === current ? " on" : ""}${take.exists ? "" : " gone"}"
+        data-index="${take.index}">
+      <video src="${url}#t=0.3" preload="metadata" muted playsinline></video>
+      <div class="meta"><span>take ${take.index}${take.implicit ? " · file" : ""}</span><b>${secs}</b></div>
+    </div>`;
+  }).join("");
+}
+
+async function pickTake(entry, index) {
+  const form = new FormData();
+  form.append("shot", entry.shot.i);
+  form.append("beat", entry.beat.k);
+  form.append("index", index);
+  try {
+    const view = await api(
+      `/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/takes/current`,
+      { method: "POST", body: form });
+    entry.beat.takes = view.takes;
+    entry.beat.current_take = view.current;
+    const chosen = view.takes[view.current];
+    entry.beat.clip = chosen ? chosen.file : null;
+    entry.beat.clip_secs = chosen && chosen.secs !== null ? Number(chosen.secs) : entry.beat.clip_secs;
+    selectBeat(cockpit.selected);
+  } catch (err) {
+    alert(`Could not switch take: ${err.message}`);
+  }
 }
 
 function stepBeat(delta) {

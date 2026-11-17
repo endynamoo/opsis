@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config as config_mod, ingest, ocr, segment, store, workspace
+from . import __version__, config as config_mod, ingest, ocr, segment, store, takes, workspace
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -201,6 +201,20 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return workspace.read_timeline(folder, part)
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/projects/{pid}/parts/{part_id}/takes/current")
+    def set_current_take(pid: str, part_id: str, shot: int = Form(...),
+                         beat: int = Form(...), index: int = Form(...)):
+        project = _load(pid)
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        try:
+            takes.set_current(folder, shot, beat, index)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        view = takes.beat_view(takes.load(folder), folder / "motion", shot, beat)
+        return view
 
     @app.get("/api/media")
     def media(pid: str, part_id: str, rel: str):

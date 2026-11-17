@@ -122,3 +122,17 @@ main.single{grid-template-columns:1fr}
 .attach select{min-width:140px}
 td.act{text-align:right;white-space:nowrap}
 td.act button{padding:3px 8px;font-size:11px}
+
+/* -------------------------------------------------------------- takes */
+.takes{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px;
+  border-bottom:1px solid #171d27}
+.takes .empty{grid-column:1/-1;color:var(--dim2);font-size:11.5px;margin:0}
+.take{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#0d1117;
+  cursor:pointer}
+.take:hover{border-color:var(--line2)}
+.take.on{border-color:var(--warm);box-shadow:0 0 0 1px var(--warm) inset}
+.take.gone{opacity:.45}
+.take video{display:block;width:100%;height:56px;object-fit:cover;background:#05070a}
+.take .meta{display:flex;justify-content:space-between;gap:4px;padding:2px 5px;
+  font-size:10px;color:#a3adba}
+.take .meta b{color:#e7e9ee;font-weight:600}

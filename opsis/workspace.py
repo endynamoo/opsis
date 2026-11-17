@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .pipeline import segcut
 from .proc import run
+from . import takes as takes_store
 
 FPS = 24
 _SECONDS_CACHE: dict[tuple[str, float], float] = {}
@@ -76,11 +77,14 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
     motion = workspace / "motion"
 
     rows = segcut.plan(shots, frames, audio, fps=FPS)
+    takes_data = takes_store.load(workspace)
     by_shot: dict[int, dict] = {}
     for (shot, k, image, n_frames, clip_len, narr_secs) in rows:
         wanted = round(n_frames / FPS, 3)
         clip = motion / f"m{shot['i']:02d}_{k}.mp4"
         have = probe_seconds(clip) if clip.exists() else None
+        view = takes_store.beat_view(takes_data, motion, shot["i"], k)
+        current = view["takes"][view["current"]] if view["takes"] else None
         entry = by_shot.setdefault(shot["i"], {
             "i": shot["i"],
             "camera": shot.get("camera", "static"),
@@ -92,9 +96,12 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
             "k": k,
             "wanted_secs": wanted,
             "has_keyframe": Path(image).exists(),
-            "clip": clip.name if clip.exists() else None,
-            "clip_secs": round(have, 3) if have is not None else None,
+            "clip": current["file"] if current else None,
+            "clip_secs": (round(probe_seconds(motion / current["file"]), 3)
+                          if current else None),
             "handling": _handling(wanted, have),
+            "takes": view["takes"],
+            "current_take": view["current"],
             "text": _beat_text(shot, k),
         })
 

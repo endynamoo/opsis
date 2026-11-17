@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from opsis import config, server
+from opsis import config, server, takes
 from tests.test_workspace import HAS_FFMPEG, _make_workspace
 
 BOOK = (
@@ -198,6 +198,47 @@ class WorkspaceEndpointTest(unittest.TestCase):
         response = self.client.get(
             f'/api/media?pid={self.project["id"]}&part_id={self.part_id}'
             f'&rel=C:/Windows/win.ini')
+        self.assertEqual(response.status_code, 404)
+
+    def test_take_sheet_shows_the_bare_clip_as_one_take(self):
+        self.attach()
+        timeline = self.client.get(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/timeline').json()
+        beat = timeline["shots"][0]["beats"][0]
+        self.assertEqual(beat["current_take"], 0)
+        self.assertEqual(beat["takes"][0]["file"], "m01_0.mp4")
+        self.assertTrue(beat["takes"][0]["implicit"])
+
+    def test_setting_a_take_without_recorded_takes_is_422(self):
+        self.attach()
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/takes/current',
+            data={"shot": 1, "beat": 0, "index": 0})
+        self.assertEqual(response.status_code, 422)
+
+    def test_setting_a_take_moves_the_pointer(self):
+        self.attach()
+        takes.add(self.folder, 1, 0, "m01_0.mp4", secs=5.0)
+        takes.add(self.folder, 1, 0, "m01_1.mp4", secs=2.0)
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/takes/current',
+            data={"shot": 1, "beat": 0, "index": 1})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["current"], 1)
+        self.assertEqual(takes.load(self.folder)["01_0"]["current"], 1)
+
+    def test_setting_a_take_out_of_range_is_422(self):
+        self.attach()
+        takes.add(self.folder, 1, 0, "m01_0.mp4")
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/takes/current',
+            data={"shot": 1, "beat": 0, "index": 7})
+        self.assertEqual(response.status_code, 422)
+
+    def test_setting_a_take_without_a_workspace_is_404(self):
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/takes/current',
+            data={"shot": 1, "beat": 0, "index": 0})
         self.assertEqual(response.status_code, 404)
 
 
