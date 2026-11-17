@@ -1,0 +1,270 @@
+"""Turn a file or a URL into plain text.
+
+Text out of TXT/MD/HTML/PDF/EPUB/DOCX/RTF. Pages and images without a text layer
+go through on-device OCR (`opsis.ocr`) — no models, no GPU, no downloads.
+Everything here is pure Python except the OCR call.
+"""
+from __future__ import annotations
+
+import io
+import ipaddress
+import re
+import socket
+import zipfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import ocr
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif"}
+TEXT_SUFFIXES = {".txt", ".md", ".markdown"}
+HTML_SUFFIXES = {".html", ".htm"}
+SUPPORTED = TEXT_SUFFIXES | HTML_SUFFIXES | IMAGE_SUFFIXES | {".pdf", ".epub", ".docx", ".rtf"}
+
+# A page with fewer characters than this is treated as a scan and sent to OCR.
+MIN_CHARS_PER_PAGE = 40
+MAX_DOWNLOAD = 20 * 1024 * 1024
+
+
+class ExtractError(Exception):
+    """The source could not be turned into text."""
+
+
+class NeedsOcr(ExtractError):
+    """The source has no text layer and no OCR backend is available."""
+
+
+# ---------------------------------------------------------------- helpers
+
+def _tidy(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _paragraphs(text: str) -> str:
+    """Rejoin wrapped lines, keeping blank-line paragraph breaks."""
+    blocks = re.split(r"\n\s*\n", text)
+    cleaned = []
+    for block in blocks:
+        joined = re.sub(r"\s*\n\s*", " ", block).strip()
+        if joined:
+            cleaned.append(joined)
+    return "\n\n".join(cleaned)
+
+
+def _read_text_file(path: Path) -> str:
+    raw = path.read_bytes()
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _html_to_text(markup: str) -> str:
+    try:
+        import trafilatura
+
+        extracted = trafilatura.extract(markup, include_comments=False,
+                                        include_tables=False, favor_recall=True)
+        if extracted and extracted.strip():
+            return _tidy(extracted)
+    except Exception:
+        pass
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(markup, "html.parser")
+    for tag in soup(["script", "style", "nav", "footer"]):
+        tag.decompose()
+    return _tidy(soup.get_text("\n"))
+
+
+def _pdf_pages_to_text(path: Path) -> str:
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(str(path))
+    chunks: list[str] = []
+    try:
+        for index in range(len(document)):
+            page = document[index]
+            try:
+                text = page.get_textpage().get_text_range() or ""
+            except Exception:
+                text = ""
+            if len(text.strip()) < MIN_CHARS_PER_PAGE:
+                # A short text layer may be a title page or a stray page number on a
+                # scan: ask OCR, and keep whichever reading has more text.
+                ocr_text = _ocr_pdf_page(page, index) or ""
+                if len(ocr_text.strip()) > len(text.strip()):
+                    text = ocr_text
+            if text.strip():
+                chunks.append(_paragraphs(text))
+            page.close()
+    finally:
+        document.close()
+    return _tidy("\n\n".join(chunks))
+
+
+def _ocr_pdf_page(page, index: int) -> str:
+    if not ocr.available():
+        raise NeedsOcr(
+            "This PDF page has no text layer and no OCR backend is installed "
+            "(Windows.Media.Ocr language pack needed)."
+        )
+    try:
+        image = page.render(scale=2.0).to_pil()
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return ocr.recognize_bytes(buffer.getvalue())
+    except NeedsOcr:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise NeedsOcr(f"OCR failed on page {index + 1}: {exc}") from exc
+
+
+def _epub_to_text(path: Path) -> str:
+    from bs4 import BeautifulSoup
+
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        container = next((n for n in names if n.lower().endswith("container.xml")), None)
+        if not container:
+            raise ExtractError("EPUB has no META-INF/container.xml")
+        container_xml = archive.read(container).decode("utf-8", errors="replace")
+        soup = BeautifulSoup(container_xml, "xml")
+        rootfile = soup.find("rootfile")
+        if rootfile is None or not rootfile.get("full-path"):
+            raise ExtractError("EPUB container names no rootfile")
+
+        opf = rootfile["full-path"]
+        base = opf.rsplit("/", 1)[0] + "/" if "/" in opf else ""
+        opf_soup = BeautifulSoup(archive.read(opf).decode("utf-8", errors="replace"), "xml")
+
+        manifest = {}
+        for item in opf_soup.find_all("item"):
+            item_id = item.get("id")
+            href = item.get("href")
+            if item_id and href:
+                manifest[item_id] = href.split("#")[0]
+
+        order = [manifest.get(ref.get("idref"))
+                 for ref in opf_soup.find_all("itemref")]
+        order = [href for href in order if href]
+        if not order:  # no spine: fall back to manifest order
+            order = list(manifest.values())
+
+        chunks = []
+        for href in order:
+            member = base + href if base and not href.startswith(base) else href
+            if member not in names:
+                continue
+            markup = archive.read(member).decode("utf-8", errors="replace")
+            page = BeautifulSoup(markup, "html.parser")
+            for tag in page(["script", "style"]):
+                tag.decompose()
+            text = _tidy(page.get_text("\n"))
+            if text:
+                chunks.append(text)
+    return _tidy("\n\n".join(chunks))
+
+
+def _docx_to_text(path: Path) -> str:
+    import docx
+
+    document = docx.Document(str(path))
+    parts = [p.text for p in document.paragraphs]
+    for table in document.tables:
+        for row in table.rows:
+            parts.append("\t".join(cell.text for cell in row.cells))
+    return _tidy("\n".join(parts))
+
+
+_RTF_SPECIAL = {"par": "\n", "line": "\n", "tab": "\t"}
+
+
+def _rtf_to_text(path: Path) -> str:
+    raw = _read_text_file(path)
+    text = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]).decode("cp1252", "replace"), raw)
+    text = re.sub(r"\\u(-?\d+)\??", lambda m: chr(int(m.group(1)) % 65536), text)
+    text = re.sub(r"\\([a-zA-Z]+)\s?-?", lambda m: _RTF_SPECIAL.get(m.group(1), ""), text)
+    text = re.sub(r"\\[^a-zA-Z]", "", text)
+    text = text.replace("{", "").replace("}", "")
+    return _tidy(text)
+
+
+# ---------------------------------------------------------------- public
+
+def extract(path: Path) -> str:
+    """Text out of a supported file. Raises ExtractError / NeedsOcr."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in SUPPORTED:
+        raise ExtractError(f"unsupported file type: {suffix or '(none)'}")
+    if not path.exists():
+        raise ExtractError(f"no such file: {path}")
+
+    if suffix in TEXT_SUFFIXES:
+        return _tidy(_read_text_file(path))
+    if suffix in HTML_SUFFIXES:
+        return _html_to_text(_read_text_file(path))
+    if suffix == ".pdf":
+        return _pdf_pages_to_text(path)
+    if suffix == ".epub":
+        return _epub_to_text(path)
+    if suffix == ".docx":
+        return _docx_to_text(path)
+    if suffix == ".rtf":
+        return _rtf_to_text(path)
+    if suffix in IMAGE_SUFFIXES:
+        if not ocr.available():
+            raise NeedsOcr("This is an image and no OCR backend is installed.")
+        return _tidy(ocr.recognize_bytes(path.read_bytes()))
+    raise ExtractError(f"unsupported file type: {suffix}")
+
+
+def _check_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise ExtractError("only http and https links are supported")
+    host = parts.hostname
+    if not host:
+        raise ExtractError("that link has no host")
+    try:
+        addresses = [info[4][0] for info in socket.getaddrinfo(host, None)]
+    except OSError as exc:
+        raise ExtractError(f"could not resolve {host}: {exc}") from exc
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified):
+            raise ExtractError("that link points inside this machine or network; refusing")
+    return url
+
+
+def extract_url(url: str, timeout: float = 10.0) -> str:
+    """Fetch a link and return its readable text. Blocks internal addresses."""
+    import httpx
+
+    _check_url(url)
+    try:
+        with httpx.Client(follow_redirects=True, timeout=timeout) as client:
+            response = client.get(url)
+            response.raise_for_status()
+            _check_url(str(response.url))
+            content = response.content
+            if len(content) > MAX_DOWNLOAD:
+                raise ExtractError("that page is too large to ingest")
+            content_type = response.headers.get("content-type", "")
+    except httpx.HTTPError as exc:
+        raise ExtractError(f"could not fetch that link: {exc}") from exc
+
+    if "pdf" in content_type:
+        raise ExtractError("a link to a PDF: download it and drop the file instead")
+    markup = content.decode(response.encoding or "utf-8", errors="replace")
+    text = _html_to_text(markup) if ("html" in content_type or "<html" in markup[:2000].lower()) else _tidy(markup)
+    if not text:
+        raise ExtractError("that page had no readable text")
+    return text
