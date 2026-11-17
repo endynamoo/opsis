@@ -178,34 +178,36 @@ subprocess and one pass.
 | Need | Reuse |
 |---|---|
 | text extraction, OCR | Rhapsode `murmur/extract.py`, `murmur/ocr.py` (adapt) |
-| segmentation | `FaradayFilm/pipeline/segment.py` (subprocess) |
-| storyboard, beats | `shots_verbatim.py`, `beats.py` (Qwen3 lane on 8091) |
-| narration | `render_narration.py` (Chatterbox) |
-| keyframes | `render_keyframes_id.py` (klein, identity-locked) |
-| motion | `a14b_wrapper.py` + `run_chapter.py` motion loop (Comfy A14B fast) |
+| segmentation | vendored `opsis/pipeline/segment.py` |
+| storyboard, beats | vendored `shots_verbatim.py`, `beats.py` (Qwen3 lane on 8091) |
+| narration | vendored `render_narration.py` (Chatterbox) |
+| keyframes | vendored `render_keyframes_id.py` (klein, identity-locked) |
+| motion | vendored `a14b_wrapper.py`; the worker replaces `run_chapter.py`'s loop |
 | timing truth | `segcut.plan()` — the wanted length per beat |
-| film | `assemble.py` |
+| film | vendored `assemble.py` (+ `subs.py`) |
 | packaging, CI, guards | Rhapsode `packaging/`, `.github/workflows/windows.yml`, `proc.py` |
 
-## Pipeline ownership (open question 1)
+## Pipeline ownership
 
-The render scripts hardcode `BASE`, the `batch\<tag>` layout and absolute
-interpreter paths, and `assemble.py` re-encodes every shot on every run, so
-"re-cut only the affected shot" is a change to it either way. Three ways to hold
-the code:
+**Decided: Opsis vendors the pipeline.** `opsis/pipeline/` will hold working copies
+of `segment.py`, `shots_verbatim.py`, `beats.py`, `render_narration.py`,
+`render_keyframes_id.py`, `a14b_wrapper.py`, `segcut.py`, `subs.py` and
+`assemble.py`, adapted in three ways:
 
-- **(a) Invoke in place — recommended.** `C:\Apps\FaradayFilm\pipeline` stays the
-  single home. Opsis adds only opt-in flags (`--beats 3_2,3_3`, `--force`,
-  awareness of `takes.json`/`edits.json`) and never changes default behaviour, so
-  `run_chapter.py` and the night batch keep working exactly as they do. The Opsis
-  repo contains the app, not a second copy of the pipeline.
-- **(b) Vendor a copy** into `opsis/pipeline/` and evolve that freely; FaradayFilm
-  freezes. No risk to the existing workflow, but two copies of six tuned scripts
-  drift apart and a fix has to be made twice.
-- **(c) Third home** — move the shared scripts into a `faraday-core` package both
-  projects import. Cleanest long term, most work now.
+- `BASE`, the workspace layout and every interpreter path come from Opsis config
+  instead of literals — the hardcoded `%TEMP%\opencode\…` venvs,
+  `faraday_portrait.png` and `voices\faraday_ref.wav` all go.
+- prompts, portrait and voice reference are parameters of a job, not constants.
+- `assemble.py` learns `takes.json`, `edits.json` and skip-if-exists, so a re-cut
+  re-encodes only the shots that changed.
 
-## Provisioning (open question 2)
+`run_chapter.py` is not vendored: the worker replaces it, and the behaviour worth
+keeping (hero list, 97-frame cap, skip-safe motion, 25-minute wait) is written into
+the plan so nothing it knows is lost. `C:\Apps\FaradayFilm` is treated as an
+artifact root that will be cleaned up, so no Opsis code may hardcode it — the
+default config points there for 0.1.
+
+## Provisioning
 
 Every stage runs from an interpreter that already exists on this box, and two of
 them live under `%TEMP%\opencode\…`:
@@ -218,54 +220,64 @@ them live under `%TEMP%\opencode\…`:
 | storyboard lane (Qwen3) | `C:\Apps\Llama Fork\llama-server.exe` |
 | Faraday assets | `FaradayFilm\faraday_portrait.png`, `FaradayFilm\voices\…` |
 
-**Box-only for 0.1 — recommended:** Opsis points at these through a single
-`paths.json`, health-checks each one, and shows "not installed" in the cockpit
-instead of failing a job. M6 ships a portable folder plus installer for *this*
-machine's prerequisites.
+**Decided: box-only for 0.1.** All of the above lives in one `paths.json` beside
+the app config, every entry is health-checked, and a missing piece shows as
+"not installed" in the cockpit instead of failing a job. Because two venvs are in
+`%TEMP%`, M7 re-homes them under `%LOCALAPPDATA%\Opsis\runtime\` and the installer
+wraps this machine's setup rather than building it. A `setup.ps1` that provisions
+from scratch is explicitly out of scope until someone wants Opsis on another box.
 
-**Shippable instead:** needs a `setup.ps1` that builds the two venvs and fetches
-weights — a milestone of its own, and the Temp venvs must be re-homed outside
-`%TEMP%` first.
-
-## Look and voice (open question 3)
+## Look and voice
 
 `render_keyframes_id.py` hardcodes the Faraday identity paragraph,
 `render_narration.py` hardcodes `voices\faraday_ref.wav`, and `shots_verbatim.py` +
 `beats.py` hardcode the 1940s-cel style and a Faraday system prompt. Ingest promises
-any book, so something has to carry the look.
+any book, so the look has to be data.
 
-**Per-project — recommended:** ingest captures four things into `project.json`
-(portrait/reference image, reference voice WAV, one style sentence, one subject
-line) and every job spec carries them, with the two Qwen prompts parameterised.
-Cheap now, a schema migration later.
-
-**One house style:** the Faraday look and voice, replaceable by hand on disk, with
-the UI saying so. Cheaper, but every new book looks like Faraday.
+**Decided: per project, and editable in the app.** Each project carries a reference
+image, a reference voice, a style sentence and a subject line. Beyond those, the
+prompts themselves are fields: the storyboard system prompt, the beat-expansion
+prompt and the per-shot action template are stored in the project, edited in a
+**Director** panel, and copied into every job spec, so a job always records the exact
+text that produced it. Re-running a part after editing a prompt is a job like any
+other, which is what makes prompt work an in-app loop rather than a code edit.
 
 ## Milestones
 
-**M1 Ingest → project (CPU only).** Drop a PDF/EPUB/TXT/MD/HTML or paste text;
-`project.json` + `source/extracted.txt` + `chapters.json`. Tests: extraction
-fixtures, segmentation, project creation. No GPU, no Comfy.
+**M0 Skeleton (CPU only).** Repo layout, `opsis/` package, config + `paths.json`,
+health check, FastAPI server with one `/api/health`, web shell, pywebview entry,
+`proc.py` guard, unittest bootstrap, CI. No pipeline, no models.
+
+**M1 Ingest → project (CPU only).** Drop a PDF/EPUB/TXT/MD/HTML, paste text, or
+fetch a URL; `project.json` + `source/extracted.txt` + `chapters.json` + parts. The
+project also records look and voice: reference image, reference voice, style
+sentence, subject line. Tests: extraction fixtures, segmentation, project creation.
+No GPU, no Comfy.
 
 **M2 Cockpit, read-only.** Open a project (including the existing
-`FaradayFilm\batch\ch01_1-13` as an adopted workspace), list chapters and shots,
-render the timeline from `shots.json` + `segcut.plan()` + `ffprobe`, show the
-details pane for the selected beat, play any clip. No rendering yet.
+`FaradayFilm\batch\ch01_1-13` as an adopted workspace), list chapters → parts →
+shots, render the timeline from `shots.json` + `segcut.plan()` + `ffprobe`, show the
+details pane for the selected beat, play the film or the clip under the playhead.
+No rendering yet.
 
-**M3 Takes.** Pipeline change so a render writes `mNN_K_tN.mp4`; `takes.json`
-read/write; take sheet in the pane; set current; `assemble.py` honours it. Test
-that an assembled film uses the chosen take (synthetic clips, CPU).
+**M3 Takes.** Vendored `assemble.py` learns `takes.json`/`edits.json` and
+skip-if-exists; take sheet in the pane; set current. Test that an assembled film
+uses the chosen take (synthetic clips, CPU).
 
 **M4 Jobs + worker.** Mark a region → job file → worker runs keyframes/motion/voice
-→ state appears on the timeline. Worker survives app close (scheduled task).
-Test the job state machine and a fake job end-to-end with a stub runner.
+→ state appears on the timeline. Worker survives app close (scheduled task). Test the
+job state machine and a fake job end-to-end with a stub runner.
 
-**M5 Assemble from the cockpit.** Build the film, see progress, open the result.
-Re-cut only affected shots.
+**M5 Director panel.** Prompts and look are fields in the app; editing them and
+re-running a part (storyboard, beats, keyframes) is a job. Job specs record the exact
+prompt text. This is the in-app prompt loop.
 
-**M6 Packaging.** `Opsis.exe` (pywebview), `Opsis-0.1.0-Setup.exe` (Inno Setup,
-per-user, no UAC), version info, icon, CI green.
+**M6 Assemble from the cockpit.** Build the film, see progress, open the result,
+re-cut only affected shots.
+
+**M7 Packaging.** `Opsis.exe` (pywebview), `Opsis-0.1.0-Setup.exe` (Inno Setup,
+per-user, no UAC), version info, icon, CI green, runtime venvs re-homed out of
+`%TEMP%`.
 
 ## My calls (check these)
 
@@ -283,6 +295,9 @@ per-user, no UAC), version info, icon, CI green.
   the two repos stay independent.
 - **The UI is plain HTML/CSS/JS** served by FastAPI, no framework, matching
   Rhapsode's `web/`.
+- **The pipeline is vendored into `opsis/pipeline/`** and `C:\Apps\FaradayFilm` is
+  only the artifact root for 0.1 (workspaces, ComfyUI, models) — slated for cleanup,
+  so every path to it is config, never a literal in code.
 
 ## Settled at review (builder check, 2026-11-17)
 
@@ -317,8 +332,16 @@ per-user, no UAC), version info, icon, CI green.
   workspace is paragraphs 1–13 of a 139-paragraph chapter). A part defaults to the
   whole chapter when the chapter is short. The left rail is chapters → parts.
 
-## Open (yours)
+## Decisions (2026-11-17)
 
-1. **Whose pipeline code is it?** See "Pipeline ownership" below.
-2. **Is Opsis box-only for 0.1, or does it have to run on a fresh Windows box?**
-3. **One house look and voice, or per-project cast and style?**
+1. **Opsis owns its pipeline.** A copy of the render scripts lives in
+   `opsis/pipeline/` and evolves there. `C:\Apps\FaradayFilm` becomes the artifact
+   root only — workspaces, ComfyUI and models — and is expected to be cleaned up
+   later, so nothing in Opsis may assume it is permanent.
+2. **Box-only for 0.1.** Paths to interpreters, ComfyUI, models and weights live in
+   one config file, are health-checked, and a missing piece shows as "not
+   installed" rather than a failed job.
+3. **Per-project look and voice, editable in the app.** Ingest captures a reference
+   image, a reference voice, a style sentence and a subject line per project; the
+   prompts behind storyboard, beats and keyframes are fields you edit in the app and
+   re-run from, not constants in a script.
