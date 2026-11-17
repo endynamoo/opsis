@@ -1,0 +1,216 @@
+"""HTTP API and the served UI.
+
+Thin by design: all the work is in `ingest`, `segment` and `store`, so the tests
+can drive either the API or the modules directly.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__, config as config_mod, ingest, ocr, segment, store
+
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+MAX_UPLOAD = 64 * 1024 * 1024
+SOURCE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_name(name: str) -> str:
+    cleaned = SOURCE_NAME.sub("_", Path(name or "upload").name)
+    return cleaned[:120] or "upload"
+
+
+def _project_payload(cfg, project: store.Project) -> dict:
+    chapters = segment.load_chapters(project)
+    return {
+        "id": project.id,
+        "title": project.title,
+        "author": project.data.get("author", ""),
+        "created": project.data.get("created"),
+        "part_size": project.data.get("part_size", cfg.part_size),
+        "source": project.data.get("source", {}),
+        "look": project.data.get("look", {}),
+        "prompts": project.data.get("prompts", {}),
+        "chapters": project.data.get("chapters", []),
+        "parts": project.data.get("parts", []),
+        "chapter_count": len(project.data.get("chapters", [])),
+        "paragraph_count": sum(c.get("paragraphs", 0) for c in project.data.get("chapters", [])),
+        "has_text": (project.source_dir / "extracted.txt").exists(),
+        "chapter_ids": [c.get("id") for c in chapters],
+    }
+
+
+def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
+    cfg = cfg or config_mod.load()
+    cfg.ensure_dirs()
+
+    app = FastAPI(title="Opsis", version=__version__)
+
+    # ------------------------------------------------------------ health
+    @app.get("/api/health")
+    def health():
+        return {
+            "ok": True,
+            "version": __version__,
+            "data_dir": str(cfg.data_dir),
+            "projects_dir": str(cfg.projects_dir),
+            "part_size": cfg.part_size,
+            "ocr": ocr.backend_name(),
+            "paths": cfg.health(),
+        }
+
+    # ---------------------------------------------------------- projects
+    @app.get("/api/projects")
+    def list_projects():
+        return [_project_payload(cfg, p) for p in store.list_all(cfg.projects_dir)]
+
+    @app.post("/api/projects", status_code=201)
+    async def create_project(
+        title: str = Form(...),
+        author: str = Form(""),
+        part_size: int = Form(0),
+        text: str = Form(""),
+        url: str = Form(""),
+        file: UploadFile | None = File(None),
+    ):
+        title = (title or "").strip()
+        if not title:
+            raise HTTPException(422, "a title is required")
+        size = part_size or cfg.part_size
+
+        source_kind, source_name, extracted = "none", "", ""
+        if file is not None and file.filename:
+            raw = await file.read()
+            if len(raw) > MAX_UPLOAD:
+                raise HTTPException(413, "that file is larger than 64 MB")
+            source_name = _safe_name(file.filename)
+            source_kind = "file"
+            try:
+                extracted = _extract_bytes(source_name, raw)
+            except ingest.NeedsOcr as exc:
+                raise HTTPException(415, str(exc)) from exc
+            except ingest.ExtractError as exc:
+                raise HTTPException(415, str(exc)) from exc
+        elif text.strip():
+            source_kind, source_name, extracted = "text", "pasted.txt", text
+        elif url.strip():
+            source_kind, source_name = "url", url.strip()
+            try:
+                extracted = ingest.extract_url(url.strip())
+            except ingest.ExtractError as exc:
+                raise HTTPException(502, str(exc)) from exc
+        else:
+            raise HTTPException(422, "give a file, some text, or a link")
+
+        try:
+            project = store.create(cfg.projects_dir, title, author=author, part_size=size,
+                                   source={"kind": source_kind, "name": source_name,
+                                           "sha256": hashlib.sha256(extracted.encode("utf-8")).hexdigest()})
+        except FileExistsError as exc:
+            raise HTTPException(409, f"a project called that already exists ({exc})") from exc
+
+        project.source_dir.mkdir(parents=True, exist_ok=True)
+        if file is not None and file.filename:
+            (project.source_dir / source_name).write_bytes(raw)
+        (project.source_dir / "extracted.txt").write_text(extracted, encoding="utf-8")
+
+        chapters = segment.segment_text(extracted)
+        segment.write_chapters(project, chapters, per_part=size)
+        return _project_payload(cfg, project)
+
+    @app.get("/api/projects/{pid}")
+    def get_project(pid: str):
+        return _project_payload(cfg, _load(pid))
+
+    @app.get("/api/projects/{pid}/text")
+    def get_text(pid: str):
+        project = _load(pid)
+        path = project.source_dir / "extracted.txt"
+        if not path.exists():
+            raise HTTPException(404, "no extracted text yet")
+        return JSONResponse({"text": path.read_text(encoding="utf-8")})
+
+    @app.post("/api/projects/{pid}/segment")
+    def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0)):
+        project = _load(pid)
+        path = project.source_dir / "extracted.txt"
+        if not path.exists():
+            raise HTTPException(422, "this project has no text to segment")
+        raw = path.read_text(encoding="utf-8")
+        size = part_size or project.data.get("part_size", cfg.part_size)
+        chapters = segment.segment_text(raw, heading_regex or None)
+        segment.write_chapters(project, chapters, per_part=size)
+        return _project_payload(cfg, project)
+
+    @app.post("/api/projects/{pid}/parts")
+    def replan_parts(pid: str, part_size: int = Form(...), force: bool = Form(False)):
+        project = _load(pid)
+        chapters = segment.load_chapters(project)
+        if not chapters:
+            raise HTTPException(422, "segment the book first")
+        if part_size < 1:
+            raise HTTPException(422, "part size must be at least 1 paragraph")
+        if not force:
+            busy = [p["id"] for p in project.data.get("parts", []) if _part_has_artifacts(project, p)]
+            if busy:
+                raise HTTPException(
+                    409,
+                    "these parts already have rendered work: " + ", ".join(busy)
+                    + " — pass force=true to re-plan anyway")
+        segment.write_chapters(project, chapters, per_part=part_size)
+        return _project_payload(cfg, project)
+
+    @app.delete("/api/projects/{pid}", status_code=204)
+    def delete_project(pid: str):
+        store.delete(cfg.projects_dir, pid)
+        return Response(status_code=204)
+
+    # --------------------------------------------------------------- ui
+    if WEB_DIR.exists():
+        app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
+
+        @app.get("/")
+        def index():
+            return FileResponse(WEB_DIR / "index.html")
+
+    def _load(pid: str) -> store.Project:
+        try:
+            return store.load(cfg.projects_dir, pid)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "no such project") from exc
+
+    return app
+
+
+def _part_has_artifacts(project: store.Project, part: dict) -> bool:
+    """True when a part already has a workspace with rendered files in it."""
+    tag = f'{part["chapter"]}_{part["from"]}-{part["to"]}'
+    workspace = project.dir / "chapters" / tag
+    if not workspace.exists():
+        return False
+    return any(workspace.rglob("*.png")) or any(workspace.rglob("*.mp4"))
+
+
+def _extract_bytes(name: str, raw: bytes) -> str:
+    """Extract from an in-memory upload by giving `ingest` a real temp file."""
+    import tempfile
+
+    suffix = Path(name).suffix or ".txt"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+        handle.write(raw)
+        temp_path = Path(handle.name)
+    try:
+        return ingest.extract(temp_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def app_factory() -> FastAPI:
+    """Entry point for `uvicorn --factory` and for the desktop window."""
+    return create_app()

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opsis</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark">ὄ</span> Opsis</div>
+  <div class="health" id="health">checking…</div>
+</header>
+
+<main id="launcher">
+  <section class="panel new">
+    <h2>New film</h2>
+    <p class="sub">Drop the book, paste the text, or give a link. Text comes out either way;
+      scanned pages go through on-device OCR.</p>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".pdf,.epub,.docx,.rtf,.md,.markdown,.html,.htm,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
+      <span id="dropLabel">Drop a book here, or click to choose</span>
+    </label>
+
+    <div class="fields">
+      <label>Title <input id="title" placeholder="Faraday's Researches"></label>
+      <label>Author <input id="author" placeholder="Michael Faraday"></label>
+      <label>Paragraphs per part
+        <input id="part-size" type="number" min="1" max="200" value="13">
+        <small>the unit that gets rendered; 13 is the proven size</small>
+      </label>
+    </div>
+
+    <details>
+      <summary>or paste text</summary>
+      <textarea id="text" rows="6" placeholder="Paste the book's text here…"></textarea>
+    </details>
+    <details>
+      <summary>or fetch a link</summary>
+      <input id="url" placeholder="https://www.gutenberg.org/files/…/….txt">
+    </details>
+
+    <div class="actions">
+      <button id="create" class="primary">Make the project</button>
+      <span id="status" class="status"></span>
+    </div>
+  </section>
+
+  <section class="panel list">
+    <h2>Projects</h2>
+    <div id="projects" class="projects"></div>
+  </section>
+</main>
+
+<main id="detail" hidden>
+  <section class="panel">
+    <button id="back" class="ghost">← all projects</button>
+    <h2 id="d-title"></h2>
+    <p class="sub" id="d-meta"></p>
+    <div class="parts-control">
+      <label>Paragraphs per part
+        <input id="d-part-size" type="number" min="1" max="200">
+      </label>
+      <button id="replan">Re-plan parts</button>
+      <span id="d-status" class="status"></span>
+    </div>
+    <table class="chapters" id="d-chapters"></table>
+  </section>
+</main>
+
+<script src="/web/app.js"></script>
+</body>
+</html>
