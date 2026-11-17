@@ -1,0 +1,122 @@
+"""Paths and health for this machine.
+
+Everything external — interpreters, ComfyUI, models, the artifact root — lives in
+one JSON file so no module hardcodes a literal. `health()` reports what is missing
+instead of raising, which is what lets the UI say "not installed".
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+APP_NAME = "Opsis"
+DEFAULT_PART_SIZE = 13
+
+DEFAULT_PATHS = {
+    "faraday_root": r"C:\Apps\FaradayFilm",
+    "comfy_root": r"C:\Apps\FaradayFilm\comfy",
+    "comfy_python": r"C:\Apps\FaradayFilm\comfy\.venv\Scripts\python.exe",
+    "klein_python": (
+        r"C:\Users\corte\AppData\Local\Temp\opencode\klein-spike\.venv\Scripts\python.exe"
+    ),
+    "chatter_python": (
+        r"C:\Users\corte\AppData\Local\Temp\opencode\chatterbox-spike\.venv\Scripts\python.exe"
+    ),
+    "llama_server": r"C:\Apps\Llama Fork\llama-server.exe",
+}
+
+EXE_KEYS = {"comfy_python", "klein_python", "chatter_python", "llama_server"}
+
+
+def default_data_dir() -> Path:
+    env = os.environ.get("OPSIS_DATA_DIR")
+    if env:
+        return Path(env)
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) / APP_NAME if local else Path.home() / "AppData" / "Local" / APP_NAME
+
+
+class Config:
+    def __init__(self, data_dir: Path, paths: dict[str, Path], part_size: int = DEFAULT_PART_SIZE,
+                 config_path: Path | None = None):
+        self.data_dir = Path(data_dir)
+        self.paths = {k: Path(v) for k, v in paths.items()}
+        self.part_size = int(part_size)
+        self.config_path = Path(config_path) if config_path else self.data_dir / "config.json"
+
+    # -- locations ---------------------------------------------------------
+    @property
+    def projects_dir(self) -> Path:
+        return self.data_dir / "projects"
+
+    @property
+    def runtime_dir(self) -> Path:
+        return self.data_dir / "runtime"
+
+    def ensure_dirs(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+
+    # -- persistence -------------------------------------------------------
+    def save(self) -> Path:
+        self.ensure_dirs()
+        payload = {
+            "part_size": self.part_size,
+            "paths": {k: str(v) for k, v in self.paths.items()},
+        }
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.config_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
+        os.replace(tmp, self.config_path)
+        return self.config_path
+
+    # -- health ------------------------------------------------------------
+    def health(self) -> dict:
+        report = {}
+        for key, path in self.paths.items():
+            try:
+                ok = path.exists()
+                detail = "" if ok else f"missing: {path}"
+            except OSError as exc:  # e.g. invalid path characters
+                ok, detail = False, str(exc)
+            report[key] = {"ok": ok, "path": str(path), "detail": detail}
+        return report
+
+    def missing(self) -> list[str]:
+        return [k for k, v in self.health().items() if not v["ok"]]
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"Config(data_dir={self.data_dir!r}, part_size={self.part_size})"
+
+
+def load(config_path: Path | None = None, data_dir: Path | None = None,
+         paths: dict | None = None, part_size: int | None = None) -> Config:
+    """Load config, merging file values, explicit overrides and defaults.
+
+    Precedence: explicit arguments, then the file, then DEFAULT_PATHS.
+    """
+    data_dir = Path(data_dir) if data_dir else default_data_dir()
+    config_path = Path(config_path) if config_path else data_dir / "config.json"
+
+    merged = dict(DEFAULT_PATHS)
+    stored_part = None
+    if config_path.exists():
+        try:
+            raw = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        for key, value in (raw.get("paths") or {}).items():
+            if value:
+                merged[key] = value
+        stored_part = raw.get("part_size")
+
+    if paths:
+        for key, value in paths.items():
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = str(value)
+
+    size = part_size if part_size is not None else (stored_part or DEFAULT_PART_SIZE)
+    return Config(data_dir=data_dir, paths=merged, part_size=size, config_path=config_path)

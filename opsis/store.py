@@ -1,0 +1,122 @@
+"""Projects on disk: one folder per book, `project.json` inside it."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROJECT_FILE = "project.json"
+
+
+def slugify(title: str, limit: int = 48) -> str:
+    text = unicodedata.normalize("NFKD", title or "")
+    text = text.encode("ascii", "ignore").decode("ascii").lower()
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    text = text[:limit].rstrip("-")
+    return text or "untitled"
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+@dataclass
+class Project:
+    dir: Path
+    data: dict = field(default_factory=dict)
+
+    @property
+    def id(self) -> str:
+        return self.dir.name
+
+    @property
+    def title(self) -> str:
+        return self.data.get("title", self.id)
+
+    @property
+    def file(self) -> Path:
+        return self.dir / PROJECT_FILE
+
+    @property
+    def source_dir(self) -> Path:
+        return self.dir / "source"
+
+    @property
+    def chapters_file(self) -> Path:
+        return self.dir / "chapters.json"
+
+    def save(self) -> Path:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.data["updated"] = now()
+        tmp = self.file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.file)
+        return self.file
+
+
+def _write(data: dict, path: Path) -> None:
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def create(root: Path, title: str, author: str | None = None,
+           part_size: int = 13, source: dict | None = None) -> Project:
+    root = Path(root)
+    slug = slugify(title)
+    target = root / slug
+    if target.exists():
+        raise FileExistsError(f"project already exists: {target}")
+    target.mkdir(parents=True)
+    data = {
+        "id": slug,
+        "title": title.strip() or slug,
+        "author": (author or "").strip(),
+        "created": now(),
+        "part_size": int(part_size),
+        "source": source or {"kind": "none"},
+        "look": {"image": None, "voice": None, "style": "", "subject": ""},
+        "prompts": {"storyboard": "", "beats": "", "action": ""},
+        "chapters": [],
+        "parts": [],
+    }
+    project = Project(dir=target, data=data)
+    project.save()
+    return project
+
+
+def load(root: Path, pid: str) -> Project:
+    target = Path(root) / pid
+    path = target / PROJECT_FILE
+    if not path.exists():
+        raise FileNotFoundError(f"no project at {target}")
+    return Project(dir=target, data=json.loads(path.read_text(encoding="utf-8")))
+
+
+def list_all(root: Path) -> list[Project]:
+    root = Path(root)
+    if not root.exists():
+        return []
+    projects = []
+    for entry in sorted(p for p in root.iterdir() if p.is_dir()):
+        path = entry / PROJECT_FILE
+        if not path.exists():
+            continue
+        try:
+            projects.append(Project(dir=entry, data=json.loads(path.read_text(encoding="utf-8"))))
+        except (OSError, ValueError):
+            continue
+    return projects
+
+
+def delete(root: Path, pid: str) -> None:
+    import shutil
+
+    target = Path(root) / pid
+    if not (target / PROJECT_FILE).exists():
+        raise FileNotFoundError(pid)
+    shutil.rmtree(target)

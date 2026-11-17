@@ -305,11 +305,12 @@ def test_chapters_json_shape(...)              # list of {id,title,paragraphs[{n
 
 **Step 3:** implement `segment_text(raw, heading_regex=None)` by calling
 `opsis.pipeline.segment.segment_text` (import, not subprocess — it is pure), plus
-`plan_parts(chapter, per_part=13)` and `write_chapters(project, chapters)` writing
+`plan_parts(chapter, per_part)` and `write_chapters(project, chapters)` writing
 `chapters.json` in the project root.
 
-`plan_parts` rule: a chapter with ≤ 20 paragraphs is one part; otherwise consecutive
-runs of 13 paragraphs (the size the one working workspace used).
+`plan_parts` rule: a chapter with ≤ 20 paragraphs is one part when `per_part` is
+unset; otherwise consecutive runs of `per_part` paragraphs, where `per_part` comes
+from the project (`project["part_size"]`, default 13) and is passed in by the API.
 
 **Step 4:** run → PASS. Commit `feat: segmentation + parts`.
 
@@ -339,9 +340,10 @@ def test_segment_endpoint_writes_chapters(client)
 ```
 GET  /api/health
 GET  /api/projects
-POST /api/projects            (multipart file | form text | form url, + title)
+POST /api/projects            (multipart file | form text | form url, + title, + part_size)
 GET  /api/projects/{pid}
 POST /api/projects/{pid}/segment
+POST /api/projects/{pid}/parts (per_part, force) -> re-plan parts
 GET  /                          -> web/index.html
 ```
 
@@ -363,8 +365,14 @@ Rhapsode style (no framework).
 `app.js` contains no `http://` other than the API base.
 
 **Step 2:** build the launcher: drop zone, "or paste text", "or a link", title field,
+a **paragraphs-per-part** field (default 13) that travels with the create request,
 project list (title, author, chapters, part count), and a status strip fed by
 `/api/health` showing "keyframes: installed / not installed" per path.
+
+**Step 3:** the project view lists chapters and their parts and carries the same
+**paragraphs-per-part** control; changing it calls `POST /api/projects/{pid}/parts`
+and re-plans, refusing (409) when a part already has a workspace with rendered
+artifacts unless `force=true` is passed.
 
 **Step 3:** run `python -m unittest tests.test_web_assets -v` → PASS.
 
@@ -420,7 +428,7 @@ opens on the launcher screen; close it; process exits.
 
 ---
 
-## Task 11 (M1b, optional now): OCR fallback
+## Task 11: OCR fallback (required in M1)
 
 **Objective:** scanned PDFs and images work, or say "OCR not installed".
 

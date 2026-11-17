@@ -88,6 +88,16 @@ when the source looks like Project Gutenberg, a heading heuristic ("Chapter N",
 all-caps, short standalone lines) otherwise, single chapter as the fallback. The
 result is `chapters.json` — the same file the pipeline already consumes.
 
+Ingest then asks **how many paragraphs make a part**, defaulting to 13 (the only
+size that has produced a finished chapter: 13 paragraphs → 22 shots → ~12 minutes).
+The answer is stored on the project and is a control in the UI, not a one-off: the
+project view shows every part, and changing the number re-plans the split
+immediately, with a warning only for parts that already have rendered artifacts.
+
+Scans and images go through on-device OCR in v1 — the Windows `Windows.Media.Ocr`
+path through `winsdk` that Rhapsode already uses, so no models are downloaded and
+no GPU is involved.
+
 ### 2. Chapter cockpit
 
 Left rail: chapters, then shots with their beat counts. Centre: player, then the
