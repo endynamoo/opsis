@@ -12,12 +12,17 @@ from ..proc import run
 
 
 def sentence_pauses(wav, noise="-38dB", d=0.38):
-    """Mid-audio pause windows via silencedetect; first/last are ignored (lead/tail)."""
+    """Mid-audio pause windows via silencedetect; first/last are ignored (lead/tail).
+
+    A missing or unreadable WAV yields no pauses rather than an exception: the
+    planner then treats the shot as one segment.
+    """
     p = run(["ffmpeg", "-i", wav, "-af",
              f"silencedetect=noise={noise}:d={d}", "-f", "null", "-"],
             check=False)
-    vals = [float(x) for x in re.findall(r"silence_start:\s*([\d.]+)", p.stderr)]
-    ends = [float(x) for x in re.findall(r"silence_end:\s*([\d.]+)", p.stderr)]
+    report = p.stderr or ""
+    vals = [float(x) for x in re.findall(r"silence_start:\s*([\d.]+)", report)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([\d.]+)", report)]
     return list(zip(vals, ends))  # (start, end) of each pause
 
 
@@ -33,9 +38,14 @@ def pick_cut_times(cues, wav_dur, want):
 
 
 def wav_duration(wav, s):
-    return s.get("dur") or float(run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "csv=p=0", wav]).stdout.strip())
+    if s.get("dur"):
+        return float(s["dur"])
+    result = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                  "-of", "csv=p=0", wav], check=False)
+    try:
+        return float((result.stdout or "").strip())
+    except ValueError:
+        return 0.0
 
 
 def plan(shots, frames, audios, fps=24, pad=0.6):

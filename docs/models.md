@@ -64,7 +64,6 @@ swapped block still crosses PCIe each step. Sizing down only pays when you also
 **lower `blocks_to_swap`** so the smaller model fits more completely.
 
 ## Efficiency workflow (in order of value)
-
 1. **4 steps, not 6** — the LoRA is distilled for 4 (2 high + 2 low). ~30% off every render, no download.
 2. **fp8 text encoder** — 10.58 GB → 6.27 GB at the encode peak. Already on disk.
 3. **Right model for the job** — Wan 2.2 **TI2V-5B** (Apache-2.0, already on disk) is roughly 2–3× cheaper per second of video. Use it where the beat is long and the motion is simple; keep A14B where hands and faces matter.
@@ -84,3 +83,4 @@ One clip each, same keyframe and seed, ~30 min total:
 
 Record for each: wall time, peak `max_memory` from the server log, and frames at
 t=0 / mid / end for a side-by-side look.
+

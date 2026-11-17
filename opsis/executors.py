@@ -1,16 +1,24 @@
 """Real job executors.
 
-Only `assemble` is wired so far: it is CPU-only and already proven. The rendering
-kinds need the vendored renderers (keyframes via klein, motion via Comfy/WanVideo,
-voice via Chatterbox) and they land with the M4 extent that can be exercised on
-the GPU — until then they fail with a clear reason instead of pretending.
+Each one takes `(project_dir, job, cfg)` and returns a one-line detail for the job
+record. Rendering kinds shell out to the vendored scripts under their own
+interpreters (config `klein_python`, `chatter_python`); motion is submitted to
+ComfyUI over HTTP, which the worker starts and stops.
+
+Every executor raises `ExecutorUnavailable` when its backend is missing, so the
+job fails with a reason a person can act on instead of a traceback.
 """
 from __future__ import annotations
 
+import json
+import shutil
 import sys
 from pathlib import Path
 
-from . import jobs, proc, store, workspace
+from . import comfy as comfy_service
+from . import jobs, proc, store, takes, workspace
+from .pipeline import a14b
+from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -18,6 +26,8 @@ REPO = Path(__file__).resolve().parents[1]
 class ExecutorUnavailable(RuntimeError):
     """The stage is not wired up yet, or its backend is missing."""
 
+
+# ---------------------------------------------------------------- helpers
 
 def _load(project_dir: Path) -> store.Project:
     project_dir = Path(project_dir)
@@ -29,43 +39,261 @@ def _workspace(project_dir: Path, part_id: str) -> Path:
     folder = workspace.workspace_for(project, part_id)
     if folder is None:
         raise ExecutorUnavailable(f"no workspace attached to part {part_id}")
+    if not (folder / "shots.json").exists():
+        raise ExecutorUnavailable(f"{folder} has no shots.json")
     return folder
 
 
-def assemble(project_dir: Path, job: dict, cfg) -> str:
-    """Cut the part's film from what is on disk. Honours takes.json and edits.json."""
+def _shots(folder: Path) -> list[dict]:
+    return json.loads((folder / "shots.json").read_text(encoding="utf-8"))
+
+
+def _shots_from_targets(folder: Path, targets: list[str]) -> list[int]:
+    """'03_2' and '03' both mean shot 3."""
+    shot_numbers = set()
+    for target in targets:
+        head = str(target).split("_")[0]
+        try:
+            shot_numbers.add(int(head))
+        except ValueError as exc:
+            raise ExecutorUnavailable(f"cannot read a shot number from {target!r}") from exc
+    return sorted(shot_numbers)
+
+
+def _interpreter(cfg, key: str, what: str) -> str:
+    path = cfg.paths.get(key)
+    if not path or not Path(path).exists():
+        raise ExecutorUnavailable(
+            f"{what} interpreter is missing ({key} = {path}); see docs/models.md")
+    return str(path)
+
+
+def _run_pipeline(cfg, key: str, what: str, args: list[str], log: Path) -> None:
+    python = _interpreter(cfg, key, what)
+    proc.run([python, "-u", "-m", *args], cwd=REPO, log_path=log)
+
+
+# ------------------------------------------------------------- executors
+
+def keyframes(project_dir: Path, job: dict, cfg) -> str:
+    """Render (or re-render) the keyframe for every shot the job touches."""
     folder = _workspace(project_dir, job.get("part") or "")
-    shots = folder / "shots.json"
-    if not shots.exists():
-        raise ExecutorUnavailable(f"{folder} has no shots.json")
+    project = _load(project_dir)
+    look = project.data.get("look") or {}
+    shots = _shots_from_targets(folder, job["targets"])
+    params = job.get("params") or {}
+
+    args = ["opsis.pipeline.keyframes", str(folder / "shots.json"), str(folder / "frames")]
+    if look.get("image"):
+        args += ["--portrait", str(look["image"])]
+    if look.get("identity"):
+        args += ["--identity", str(look["identity"])]
+    if look.get("style"):
+        args += ["--style", str(look["style"])]
+    if shots:
+        args += ["--only", ",".join(str(n) for n in shots)]
+    for name in ("seeds", "steps", "width", "height"):
+        if params.get(name) is not None:
+            args += [f"--{name}", str(params[name])]
+    args += ["--force"]          # a regeneration job wants a new frame, not a skip
+
+    _run_pipeline(cfg, "klein_python", "keyframes", args,
+                  jobs.log_path(project_dir, job))
+    return f"keyframes: {len(shots) or 'all'} shot(s)"
+
+
+def voice(project_dir: Path, job: dict, cfg) -> str:
+    """Re-synthesise narration for the shots the job touches (per shot, not per beat)."""
+    folder = _workspace(project_dir, job.get("part") or "")
+    project = _load(project_dir)
+    look = project.data.get("look") or {}
+    shots = _shots_from_targets(folder, job["targets"])
+
+    args = ["opsis.pipeline.narration", str(folder / "shots.json"), str(folder / "audio")]
+    if look.get("voice"):
+        args += ["--ref", str(look["voice"])]
+    if shots:
+        args += ["--only", ",".join(str(n) for n in shots)]
+    args += ["--force"]
+
+    _run_pipeline(cfg, "chatter_python", "narration", args,
+                  jobs.log_path(project_dir, job))
+    return f"voice: {len(shots) or 'all'} shot(s) re-timed"
+
+
+def _transcode(source: Path, target: Path) -> None:
+    """Comfy writes 16 fps at 832x480; the film is 24 fps at 1024x576."""
+    proc.run(["ffmpeg", "-y", "-i", str(source), "-vf",
+              "scale=1024:576:flags=lanczos,fps=24", "-c:v", "libx264",
+              "-preset", "fast", "-crf", "19", "-an", str(target)])
+
+
+def motion(project_dir: Path, job: dict, cfg, *, client=None,
+           transcode=None, ensure: bool = True) -> str:
+    """Render a new take for each beat in the job, then make it the current one."""
+    folder = _workspace(project_dir, job.get("part") or "")
+    project = _load(project_dir)
+    look = project.data.get("look") or {}
+    params = job.get("params") or {}
+    log = jobs.log_path(project_dir, job)
+    transcode = transcode or _transcode
+
+    config = a14b.MotionConfig(
+        frames=int(params.get("frames") or 97),
+        steps=int(params.get("steps") or 4),
+        blocks_to_swap=int(params.get("blocks_to_swap")
+                           if params.get("blocks_to_swap") is not None else 20),
+        width=int(params.get("width") or 832),
+        height=int(params.get("height") or 480),
+        use_lora=bool(params.get("use_lora", True)),
+    )
+
+    comfy = client or comfy_service.client(cfg, log)
+    if ensure:
+        comfy.ensure()
+
+    shots = _shots(folder)
+    by_number = {shot["i"]: shot for shot in shots}
+    wanted = _wanted_seconds(folder, shots)
+
+    made = []
+    for target in job["targets"]:
+        shot_number, beat_number = _split_target(target)
+        shot = by_number.get(shot_number)
+        if shot is None:
+            raise ExecutorUnavailable(f"shot {shot_number} is not in shots.json")
+        frame = folder / "frames" / f"shot{shot_number:02d}_b{beat_number}.png"
+        if not frame.exists():
+            frame = folder / "frames" / f"shot{shot_number:02d}.png"
+        if not frame.exists():
+            raise ExecutorUnavailable(
+                f"no keyframe for shot {shot_number} beat {beat_number}; render keyframes first")
+
+        image_name = f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}.png"
+        _copy_into_comfy_input(frame, image_name, cfg)
+
+        beat_text = _beat_text(shot, beat_number)
+        prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
+                                    beat_text)
+        seed = int(params.get("seed") or (42 + beat_number))
+        if "frames" not in params:
+            config = _with_frames(config, wanted.get(target) or 6.0)
+
+        graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
+                           prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
+        prompt_id = comfy.submit(graph)
+        produced = comfy.wait(prompt_id)
+
+        index = _reserve_take(folder, shot_number, beat_number, seed,
+                              {"tier": "fast", "frames": config.frames,
+                               "steps": config.steps, "swap": config.blocks_to_swap})
+        name = f"m{shot_number:02d}_{beat_number}_t{index}.mp4"
+        target_path = folder / "motion" / name
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        transcode(Path(produced), target_path)
+        _commit_take(folder, shot_number, beat_number, index, name, _probe(target_path))
+        made.append(name)
+
+    return f"motion: {len(made)} clip(s) - {', '.join(made)}"
+
+
+# ------------------------------------------------------------- internals
+
+def _split_target(target: str) -> tuple[int, int]:
+    bits = str(target).split("_")
+    if len(bits) != 2:
+        raise ExecutorUnavailable(f"a motion job targets beats like '03_2', not {target!r}")
+    return int(bits[0]), int(bits[1])
+
+
+def _wanted_seconds(folder: Path, shots: list[dict]) -> dict[str, float]:
+    """Beat key -> seconds the timeline wants, straight from the narration."""
+    rows = plan_beats(shots, folder / "frames", folder / "audio", fps=24)
+    wanted = {}
+    for (shot, k, _img, n_frames, _clip_len, _dur) in rows:
+        wanted[f"{shot['i']:02d}_{k}"] = n_frames / 24.0
+    return wanted
+
+
+def _with_frames(config: a14b.MotionConfig, seconds: float) -> a14b.MotionConfig:
+    from dataclasses import replace
+
+    return replace(config, frames=a14b.frames_for(seconds, cap=config.frames))
+
+
+def _beat_text(shot: dict, k: int) -> str:
+    beats = shot.get("beats") or []
+    if 0 <= k < len(beats) and beats[k]:
+        return str(beats[k])
+    return str(shot.get("scene") or "")
+
+
+def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
+                  params: dict) -> int:
+    """Append an empty take slot, promoting the bare clip to take 0 first."""
+    data = takes.load(folder)
+    entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
+    entry.setdefault("takes", [])
+    if not entry["takes"]:
+        bare = f"m{shot:02d}_{beat}.mp4"
+        if (folder / "motion" / bare).exists():
+            entry["takes"].append({"file": bare, "secs": None, "seed": None,
+                                   "params": {"implicit": True}})
+    entry["takes"].append({"file": "", "secs": None, "seed": seed, "params": params})
+    takes.save(folder, data)
+    return len(entry["takes"]) - 1
+
+
+def _commit_take(folder: Path, shot: int, beat: int, index: int,
+                 name: str, secs: float | None) -> None:
+    data = takes.load(folder)
+    entry = data[takes.key(shot, beat)]
+    entry["takes"][index].update(file=name, secs=secs)
+    entry["current"] = index
+    takes.save(folder, data)
+
+
+def _copy_into_comfy_input(frame: Path, name: str, cfg) -> None:
+    comfy_root = cfg.paths.get("comfy_root")
+    if not comfy_root:
+        raise ExecutorUnavailable("comfy_root is not configured")
+    target = Path(comfy_root) / "ComfyUI" / "input" / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(frame, target)
+
+
+def _probe(path: Path) -> float | None:
+    result = proc.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                       "-of", "csv=p=0", str(path)], check=False)
+    try:
+        return round(float((result.stdout or "").strip()), 3)
+    except ValueError:
+        return None
+
+
+def assemble(project_dir: Path, job: dict, cfg) -> str:
+    """Cut the part's film from what is on disk, honouring takes.json and edits.json."""
+    folder = _workspace(project_dir, job.get("part") or "")
     out = folder / f"{folder.name}.mp4"
     log = jobs.log_path(project_dir, job)
     proc.run([sys.executable, "-m", "opsis.pipeline.assemble",
-              str(shots), str(folder / "frames"), str(folder / "audio"),
-              str(out), str(folder / "motion")],
+              str(folder / "shots.json"), str(folder / "frames"),
+              str(folder / "audio"), str(out), str(folder / "motion")],
              cwd=REPO, log_path=log)
     return f"assembled {out.name}"
 
 
-def _pending(kind: str):
-    def executor(project_dir: Path, job: dict, cfg):
-        raise ExecutorUnavailable(
-            f"{kind} rendering is not wired yet: it needs the vendored renderer "
-            f"and the GPU worker")
-    return executor
-
-
 EXECUTORS = {
+    "keyframes": keyframes,
+    "motion": motion,
+    "voice": voice,
     "assemble": assemble,
-    "keyframes": _pending("keyframes"),
-    "motion": _pending("motion"),
-    "voice": _pending("voice"),
 }
 
 
 def build(cfg):
     """The executor the worker runs: one callable dispatching on job kind."""
-    def execute(project_dir: Path, job: dict, cfg=cfg):
+    def execute(project_dir: Path, job: dict, _cfg=cfg):
         kind = job.get("kind")
         handler = EXECUTORS.get(kind)
         if handler is None:

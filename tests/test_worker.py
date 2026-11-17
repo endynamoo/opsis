@@ -129,7 +129,7 @@ class ExecutorDispatchTest(unittest.TestCase):
         with self.assertRaises(executors.ExecutorUnavailable):
             execute(project_dir, job, cfg)
 
-    def test_render_kinds_say_they_are_not_wired_yet(self):
+    def test_render_kinds_need_a_workspace_first(self):
         root = Path(tempfile.mkdtemp())
         cfg = _cfg(root)
         project_dir = _project(cfg)
@@ -138,7 +138,7 @@ class ExecutorDispatchTest(unittest.TestCase):
             job = jobs.create(project_dir, kind, ["01_0"])
             with self.assertRaises(executors.ExecutorUnavailable) as ctx:
                 execute(project_dir, job, cfg)
-            self.assertIn("not wired", str(ctx.exception))
+            self.assertIn("workspace", str(ctx.exception))
 
     def test_assemble_without_a_workspace_says_so(self):
         root = Path(tempfile.mkdtemp())
