@@ -186,6 +186,14 @@ class ComfyClientTest(unittest.TestCase):
         with self.assertRaises(comfy.ComfyError):
             client.wait("p", timeout=1, poll=0.01)
 
+    def test_wait_says_so_when_comfy_stops_answering(self):
+        """The message should name what happened, not raise a raw URLError."""
+        client = comfy.Comfy(
+            get_json=lambda *a, **k: (_ for _ in ()).throw(OSError("refused")))
+        with self.assertRaises(comfy.ComfyError) as ctx:
+            client.wait("p", timeout=5, poll=0.01)
+        self.assertIn("stopped answering", str(ctx.exception))
+
 
 # ------------------------------------------------------------- executors
 
