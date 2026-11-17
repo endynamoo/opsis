@@ -163,3 +163,34 @@ details.director summary{cursor:pointer;color:#cfd7e3;font-size:12px;font-weight
 details.director label{display:grid;gap:4px;margin:9px 0;font-size:11.5px;color:var(--dim)}
 details.director input,details.director textarea{width:100%;font-size:12px}
 details.director .actions{margin-top:4px}
+
+/* ---------------------------------------------------------- continuity */
+.continuity{margin:0 0 10px}
+.continuity .cont-head{font-size:11px;color:var(--dim);text-transform:uppercase;
+  letter-spacing:.06em;margin:4px 0}
+.finding{border-left:3px solid var(--line2);background:#12161e;border-radius:0 6px 6px 0;
+  padding:6px 9px;margin:4px 0;display:grid;gap:3px}
+.finding.high{border-left-color:var(--bad)}
+.finding.medium{border-left-color:var(--warm)}
+.finding.low{border-left-color:var(--acc)}
+.finding.clickable{cursor:pointer}
+.finding.clickable:hover{background:#161c26}
+.finding .fhead{display:flex;gap:7px;align-items:baseline}
+.finding .sev{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;
+  padding:0 5px;border-radius:8px;border:1px solid var(--line2);color:var(--dim)}
+.finding.high .sev{color:var(--bad);border-color:#5b2b2b}
+.finding.medium .sev{color:var(--warm);border-color:#5b452b}
+.finding.low .sev{color:var(--acc);border-color:#2b3f5b}
+.finding .expl{color:#dde3ec;font-size:12px}
+.finding .fsrc{font-size:11px;color:var(--dim)}
+.finding .fsrc b{color:#c9d2df;font-weight:600}
+.finding .fsrc a{color:var(--acc)}
+.finding .fsrc .xref{color:var(--dim2)}
+.finding .fspan{font-size:11px;color:#9aa4b2;font-style:italic}
+.cont-block{border-top:1px solid #171d27;margin-top:6px;padding-top:6px}
+.cont-block .cont-head{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim2);padding:0 10px 2px}
+.cont-block .finding{margin:4px 10px}
+.tl-beat.cont-high{box-shadow:inset 0 3px 0 var(--bad)}
+.tl-beat.cont-medium{box-shadow:inset 0 3px 0 var(--warm)}
+.tl-beat.cont-low{box-shadow:inset 0 3px 0 var(--acc)}
