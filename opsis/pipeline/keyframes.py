@@ -26,6 +26,50 @@ from pathlib import Path
 DEFAULT_IDENTITY = "One single adult figure only, consistent face and clothing."
 DEFAULT_STYLE = ("hand-painted cel animation, gouache painting style, warm amber "
                  "tones, subtle film grain, no text, no watermark")
+BASE_MODEL = "black-forest-labs/FLUX.2-klein-4B"
+
+
+def pipeline_kwargs(gguf_path: str | Path | None) -> dict:
+    """What `load_pipeline` should be told, decided without importing torch.
+
+    Two routes exist because they cost very different amounts of VRAM:
+
+    * bf16 diffusers weights — 14.9 GB resident, which has hung this machine.
+    * a q4 GGUF transformer — 2.4 GB on disk, ~5 GB peak, loaded through
+      `GGUFQuantizationConfig`. The GGUF's metadata names the gated FLUX.2-dev
+      repo, so `config` and `subfolder` must point at klein explicitly.
+    """
+    if not gguf_path:
+        return {"base": BASE_MODEL, "gguf": None}
+    path = Path(gguf_path)
+    if not path.exists():
+        raise FileNotFoundError(f"no GGUF at {path}")
+    return {"base": BASE_MODEL, "gguf": str(path)}
+
+
+def load_pipeline(gguf_path: str | Path | None):
+    """Build the text-to-image pipeline on whichever route was asked for."""
+    import torch
+    from diffusers import (Flux2KleinPipeline, Flux2Transformer2DModel,
+                           GGUFQuantizationConfig)
+
+    plan = pipeline_kwargs(gguf_path)
+    if plan["gguf"]:
+        transformer = Flux2Transformer2DModel.from_single_file(
+            plan["gguf"],
+            quantization_config=GGUFQuantizationConfig(compute_dtype=torch.bfloat16),
+            torch_dtype=torch.bfloat16,
+            config=plan["base"],
+            subfolder="transformer",
+        )
+        pipe = Flux2KleinPipeline.from_pretrained(plan["base"],
+                                                  transformer=transformer,
+                                                  torch_dtype=torch.bfloat16)
+    else:
+        pipe = Flux2KleinPipeline.from_pretrained(plan["base"],
+                                                  torch_dtype=torch.bfloat16)
+    pipe.enable_model_cpu_offload()
+    return pipe
 
 
 def archive_previous(frame: Path, archive: Path) -> Path | None:
@@ -59,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("shots")
     parser.add_argument("outdir")
     parser.add_argument("--portrait", default=None)
+    parser.add_argument("--gguf", default=None,
+                        help="q4 GGUF transformer path (2.4 GB, ~5 GB peak) instead "
+                             "of the 14.9 GB bf16 diffusers weights")
     parser.add_argument("--identity", default=DEFAULT_IDENTITY)
     parser.add_argument("--style", default=DEFAULT_STYLE)
     parser.add_argument("--seeds", default="42")
@@ -77,7 +124,6 @@ def main(argv: list[str] | None = None) -> int:
 
     import torch
     from PIL import Image
-    from diffusers import Flux2KleinPipeline
 
     shots = json.loads(Path(args.shots).read_text(encoding="utf-8"))
     wanted = _wanted(shots, only)
@@ -85,9 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     import os
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-    pipe = Flux2KleinPipeline.from_pretrained("black-forest-labs/FLUX.2-klein-4B",
-                                              torch_dtype=torch.bfloat16)
-    pipe.enable_model_cpu_offload()
+    pipe = load_pipeline(args.gguf)
+    print(f"pipeline: {'q4 GGUF' if args.gguf else 'bf16 diffusers'}", flush=True)
     refs = [Image.open(args.portrait).convert("RGB")] if args.portrait else None
 
     made = 0

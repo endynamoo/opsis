@@ -123,6 +123,12 @@ async function openProject(id) {
   $("#look-subject").value = (p.look || {}).subject || "";
   $("#look-identity").value = (p.look || {}).identity || "";
   $("#look-style").value = (p.look || {}).style || "";
+  const lookStatus = $("#look-status");
+  if (!((p.look || {}).identity || "").trim()) {
+    say(lookStatus, "Empty: keyframes and motion fall back to a generic figure.", "bad");
+  } else {
+    say(lookStatus, "");
+  }
 
   const select = $("#ws-part");
   select.innerHTML = p.parts.map((part) =>
