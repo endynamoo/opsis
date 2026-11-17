@@ -173,6 +173,12 @@ class ComfyClientTest(unittest.TestCase):
 
 def _workspace_with_shots(root: Path) -> tuple[config.Config, Path]:
     cfg = config.load(root / "data" / "config.json", data_dir=root / "data")
+    # A fake Comfy checkout: the tests must not depend on the machine's install,
+    # and they must never write into a real one.
+    comfy_root = root / "comfy"
+    (comfy_root / "ComfyUI" / "input").mkdir(parents=True)
+    (comfy_root / "ComfyUI" / "main.py").write_text("", encoding="utf-8")
+    cfg.paths["comfy_root"] = comfy_root
     cfg.ensure_dirs()
     project = store.create(cfg.projects_dir, "Render Book")
     project.data["parts"] = [{"id": "ch01-p1", "chapter": "ch01", "from": 1, "to": 3}]
@@ -217,6 +223,9 @@ class MotionExecutorTest(unittest.TestCase):
         self.assertEqual(data["01_1"]["current"], 0)
         self.assertEqual(data["01_1"]["takes"][0]["file"], "m01_1_t0.mp4")
         self.assertEqual(len(fake.submitted), 1)
+        # the keyframe went into the fake checkout, not into a real install
+        staged = self.root / "comfy" / "ComfyUI" / "input"
+        self.assertEqual(len(list(staged.glob("opsis_*.png"))), 1)
 
     def test_the_bare_clip_becomes_take_zero_before_the_new_one(self):
         (self.folder / "motion" / "m01_0.mp4").write_bytes(b"old")
