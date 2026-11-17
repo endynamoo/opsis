@@ -26,6 +26,15 @@ DEFAULT_PATHS = {
     "llama_server": r"C:\Apps\Llama Fork\llama-server.exe",
 }
 
+# Motion defaults for this box: Q3_K_M fits beside a 5-6 GB co-tenant, where
+# Q4_K_M does not. A job may override any of these.
+DEFAULT_MOTION = {
+    "quant": "Q3_K_M",
+    "steps": 4,
+    "blocks_to_swap": 20,
+    "frames": 0,          # 0 = derive the length from the beat
+}
+
 EXE_KEYS = {"comfy_python", "klein_python", "chatter_python", "llama_server"}
 
 
@@ -39,10 +48,11 @@ def default_data_dir() -> Path:
 
 class Config:
     def __init__(self, data_dir: Path, paths: dict[str, Path], part_size: int = DEFAULT_PART_SIZE,
-                 config_path: Path | None = None):
+                 config_path: Path | None = None, motion: dict | None = None):
         self.data_dir = Path(data_dir)
         self.paths = {k: Path(v) for k, v in paths.items()}
         self.part_size = int(part_size)
+        self.motion = {**DEFAULT_MOTION, **(motion or {})}
         self.config_path = Path(config_path) if config_path else self.data_dir / "config.json"
 
     # -- locations ---------------------------------------------------------
@@ -63,6 +73,7 @@ class Config:
         self.ensure_dirs()
         payload = {
             "part_size": self.part_size,
+            "motion": self.motion,
             "paths": {k: str(v) for k, v in self.paths.items()},
         }
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +102,8 @@ class Config:
 
 
 def load(config_path: Path | None = None, data_dir: Path | None = None,
-         paths: dict | None = None, part_size: int | None = None) -> Config:
+         paths: dict | None = None, part_size: int | None = None,
+         motion: dict | None = None) -> Config:
     """Load config, merging file values, explicit overrides and defaults.
 
     Precedence: explicit arguments, then the file, then DEFAULT_PATHS.
@@ -101,6 +113,7 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
 
     merged = dict(DEFAULT_PATHS)
     stored_part = None
+    stored_motion: dict = {}
     if config_path.exists():
         try:
             raw = json.loads(config_path.read_text(encoding="utf-8"))
@@ -110,6 +123,7 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
             if value:
                 merged[key] = value
         stored_part = raw.get("part_size")
+        stored_motion = raw.get("motion") or {}
 
     if paths:
         for key, value in paths.items():
@@ -119,4 +133,6 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
                 merged[key] = str(value)
 
     size = part_size if part_size is not None else (stored_part or DEFAULT_PART_SIZE)
-    return Config(data_dir=data_dir, paths=merged, part_size=size, config_path=config_path)
+    motion_settings = {**stored_motion, **(motion or {})}
+    return Config(data_dir=data_dir, paths=merged, part_size=size,
+                  config_path=config_path, motion=motion_settings)

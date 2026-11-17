@@ -36,7 +36,8 @@ def _keyframe_source() -> Path:
     raise SystemExit("no keyframe to copy; point FARADAY at a workspace with frames/")
 
 
-def build(cfg, *, frames: int, steps: int, swap: int, seconds: float) -> tuple[Path, dict]:
+def build(cfg, *, frames: int, steps: int, swap: int, seconds: float,
+          quant: str | None = None) -> tuple[Path, dict]:
     existing = cfg.projects_dir / "vram-probe"
     if existing.exists():          # a throwaway: a second run starts clean
         shutil.rmtree(existing)
@@ -67,7 +68,9 @@ def build(cfg, *, frames: int, steps: int, swap: int, seconds: float) -> tuple[P
     project.save()
 
     job = jobs.create(project.dir, "motion", ["01_0"], part_id="probe-p1",
-                      params={"frames": frames, "steps": steps, "blocks_to_swap": swap})
+                      params=({"frames": frames, "steps": steps,
+                               "blocks_to_swap": swap}
+                              | ({"quant": quant} if quant else {})))
     return project.dir, job
 
 
@@ -77,14 +80,17 @@ def main() -> int:
     parser.add_argument("--steps", type=int, default=4)
     parser.add_argument("--swap", type=int, default=30)
     parser.add_argument("--seconds", type=float, default=4.5)
+    parser.add_argument("--quant", default=None,
+                        help="model quant suffix, e.g. Q3_K_M (default: the config's files)")
     args = parser.parse_args()
 
     cfg = config.load()
     cfg.ensure_dirs()
     project_dir, job = build(cfg, frames=args.frames, steps=args.steps,
-                             swap=args.swap, seconds=args.seconds)
+                             swap=args.swap, seconds=args.seconds, quant=args.quant)
     print(f"project: {project_dir}")
-    print(f"job:     {job['id']}  frames={args.frames} steps={args.steps} swap={args.swap}")
+    print(f"job:     {job['id']}  frames={args.frames} steps={args.steps} "
+          f"swap={args.swap} quant={args.quant or 'default'}")
     print(f"watch:   {project_dir / 'jobs' / (job['id'] + '.json')}")
     return 0
 
