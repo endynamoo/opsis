@@ -14,7 +14,8 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config as config_mod, ingest, ocr, segment, store, takes, workspace
+from . import (__version__, config as config_mod, ingest, jobs, ocr,
+               segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -215,6 +216,48 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         view = takes.beat_view(takes.load(folder), folder / "motion", shot, beat)
         return view
+
+    # ------------------------------------------------------------- jobs
+    @app.get("/api/worker")
+    def worker_status():
+        beat = worker.read_heartbeat(cfg.data_dir)
+        return {"alive": worker.alive(cfg.data_dir), "heartbeat": beat,
+                "stop_requested": worker.stop_requested(cfg)}
+
+    @app.post("/api/worker/stop")
+    def worker_stop():
+        worker.request_stop(cfg)
+        return {"stop_requested": True}
+
+    @app.get("/api/projects/{pid}/jobs")
+    def list_jobs(pid: str):
+        project = _load(pid)
+        return jobs.list_for(project.dir)
+
+    @app.post("/api/projects/{pid}/parts/{part_id}/jobs", status_code=201)
+    def create_job(pid: str, part_id: str, kind: str = Form(...),
+                   targets: str = Form(...), params: str = Form("")):
+        project = _load(pid)
+        if part_id not in {p["id"] for p in project.data.get("parts", [])}:
+            raise HTTPException(422, "no such part in this project")
+        beat_targets = [t.strip() for t in targets.split(",") if t.strip()]
+        try:
+            settings = json.loads(params) if params.strip() else {}
+        except ValueError as exc:
+            raise HTTPException(422, f"params is not valid JSON: {exc}") from exc
+        try:
+            return jobs.create(project.dir, kind, beat_targets,
+                               part_id=part_id, params=settings)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/projects/{pid}/jobs/{job_id}/cancel")
+    def cancel_job(pid: str, job_id: str):
+        project = _load(pid)
+        try:
+            return jobs.cancel(project.dir, job_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "no such job") from exc
 
     @app.get("/api/media")
     def media(pid: str, part_id: str, rel: str):

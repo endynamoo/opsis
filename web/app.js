@@ -1,4 +1,4 @@
-/* Opsis launcher, project view and the read-only cockpit. No framework. */
+/* Opsis launcher, project view and the cockpit. No framework, no build step. */
 const $ = (sel) => document.querySelector(sel);
 
 async function api(path, options = {}) {
@@ -19,6 +19,10 @@ function say(el, text, kind) {
 function mediaUrl(pid, partId, rel) {
   return `/api/media?pid=${encodeURIComponent(pid)}&part_id=${encodeURIComponent(partId)}`
     + `&rel=${encodeURIComponent(rel)}`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 }
 
 /* ---------------------------------------------------------------- health */
@@ -54,7 +58,7 @@ async function loadProjects() {
       const row = document.createElement("div");
       row.className = "project";
       row.innerHTML = `
-        <div class="t">${p.title}${p.author ? ` <span class="m">· ${p.author}</span>` : ""}</div>
+        <div class="t">${escapeHtml(p.title)}${p.author ? ` <span class="m">· ${escapeHtml(p.author)}</span>` : ""}</div>
         <div class="m">${p.chapter_count} chapter${p.chapter_count === 1 ? "" : "s"} ·
           ${p.paragraph_count} paragraphs · ${p.parts.length} part${p.parts.length === 1 ? "" : "s"} ·
           ${p.part_size}/part</div>`;
@@ -141,7 +145,7 @@ function renderChapters(p) {
     }).join("");
     return `<tr>
       <td class="num">${chapter.id}</td>
-      <td>${chapter.title || chapter.id}</td>
+      <td>${escapeHtml(chapter.title || chapter.id)}</td>
       <td class="num">${chapter.paragraphs}</td>
       <td>${cells || "–"}</td>
     </tr>`;
@@ -195,22 +199,31 @@ async function replan() {
 }
 
 /* --------------------------------------------------------------- cockpit */
-const cockpit = { projectId: null, partId: null, timeline: null, flat: [], selected: -1 };
+const cockpit = {
+  projectId: null, partId: null, timeline: null, flat: [],
+  selected: -1, anchor: -1, selection: new Set(),
+  jobs: [], timer: null,
+};
 
 function flattenBeats(timeline) {
   const flat = [];
-  timeline.shots.forEach((shot, shotIndex) => {
-    shot.beats.forEach((beat, beatIndex) => {
-      flat.push({ shot, shotIndex, beat, beatIndex });
-    });
+  timeline.shots.forEach((shot) => {
+    shot.beats.forEach((beat) => { flat.push({ shot, beat }); });
   });
   return flat;
+}
+
+function targetOf(entry) {
+  return `${String(entry.shot.i).padStart(2, "0")}_${entry.beat.k}`;
 }
 
 async function openCockpit(projectId, partId) {
   const timeline = await api(`/api/projects/${projectId}/parts/${partId}/timeline`);
   if (!current || current.id !== projectId) current = await api(`/api/projects/${projectId}`);
-  Object.assign(cockpit, { projectId, partId, timeline, flat: flattenBeats(timeline), selected: -1 });
+  Object.assign(cockpit, {
+    projectId, partId, timeline, flat: flattenBeats(timeline),
+    selected: 0, anchor: 0, selection: new Set([0]), jobs: [],
+  });
   show("#cockpit");
   setHash(`#/p/${projectId}/c/${partId}`);
 
@@ -224,16 +237,12 @@ async function openCockpit(projectId, partId) {
     timeline.film ? `film ${Math.round(timeline.film.bytes / 1048576)} MB` : "not assembled yet",
   ].filter(Boolean).join(" · ");
 
-  const actions = $("#c-actions");
-  actions.innerHTML = timeline.film
-    ? `<button id="play-film" class="primary">Play the film</button>`
-    : `<span class="pill bad">no assembled film yet</span>`;
-  if (timeline.film) {
-    $("#play-film").onclick = () => selectBeat(0, { film: true });
-  }
-
   renderTimeline();
+  renderActions();
   selectBeat(0);
+  await refreshJobs();
+  await refreshWorker();
+  startPolling();
 }
 
 function renderTimeline() {
@@ -242,17 +251,18 @@ function renderTimeline() {
   const ruler = [];
   const step = total > 240 ? 60 : total > 60 ? 30 : 10;
   for (let t = 0; t < total; t += step) {
-    ruler.push(`<span style="left:${(t / total) * 100}%">${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}</span>`);
+    ruler.push(`<span style="left:${(t / total) * 100}%">`
+      + `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}</span>`);
   }
 
-  let beatIndex = 0;
+  let index = 0;
   const blocks = timeline.shots.map((shot) => shot.beats.map((beat) => {
     const width = (beat.wanted_secs / total) * 100;
-    const missing = beat.clip ? "" : " missing";
+    const cls = ["tl-beat", beat.clip ? "" : "missing"].filter(Boolean).join(" ");
     const label = escapeHtml(`s${String(shot.i).padStart(2, "0")}b${beat.k} ${beat.wanted_secs.toFixed(1)}s`);
-    const block = `<div class="tl-beat${missing}" data-beat="${beatIndex}" style="width:${width}%">
+    const block = `<div class="${cls}" data-beat="${index}" style="width:${width}%">
       <div class="lbl">${label}</div></div>`;
-    beatIndex += 1;
+    index += 1;
     return block;
   }).join("")).join("");
 
@@ -261,27 +271,56 @@ function renderTimeline() {
     <div class="tl-lane">${blocks}</div>`;
 
   $("#c-timeline").querySelectorAll(".tl-beat").forEach((block) => {
-    block.onclick = () => selectBeat(Number(block.dataset.beat));
+    block.onclick = (event) => clickBeat(Number(block.dataset.beat), event.shiftKey);
   });
 }
 
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+function renderActions() {
+  const actions = $("#c-actions");
+  actions.innerHTML = `
+    <button id="j-motion" class="primary">Regenerate motion</button>
+    <button id="j-keyframes">Keyframes</button>
+    <button id="j-voice">Voice</button>
+    <button id="j-assemble">Assemble</button>
+    <span class="pill" id="worker-pill">worker: ?</span>`;
+  $("#j-motion").onclick = () => queueJob("motion");
+  $("#j-keyframes").onclick = () => queueJob("keyframes");
+  $("#j-voice").onclick = () => queueJob("voice");
+  $("#j-assemble").onclick = () => queueJob("assemble", [cockpit.partId]);
+  paintSelection();
 }
 
-function selectBeat(index, options = {}) {
+function paintSelection() {
+  const count = cockpit.selection.size;
+  $("#c-actions").querySelectorAll("button").forEach((button) => {
+    if (button.id === "j-assemble") return;
+    button.disabled = count === 0;
+  });
+  document.querySelectorAll(".tl-beat").forEach((block) => {
+    block.classList.toggle("sel", cockpit.selection.has(Number(block.dataset.beat)));
+  });
+}
+
+function clickBeat(index, extend) {
+  if (extend && cockpit.anchor >= 0) {
+    cockpit.selection = new Set();
+    const [from, to] = [Math.min(cockpit.anchor, index), Math.max(cockpit.anchor, index)];
+    for (let i = from; i <= to; i += 1) cockpit.selection.add(i);
+  } else {
+    cockpit.anchor = index;
+    cockpit.selection = new Set([index]);
+  }
+  selectBeat(index);
+}
+
+function selectBeat(index) {
   const entry = cockpit.flat[index];
   if (!entry) return;
   cockpit.selected = index;
-
-  $("#c-timeline").querySelectorAll(".tl-beat").forEach((block) => {
-    block.classList.toggle("sel", Number(block.dataset.beat) === index);
-  });
+  paintSelection();
 
   const video = $("#c-video");
-  if (options.film && cockpit.timeline.film) {
-    video.src = mediaUrl(cockpit.projectId, cockpit.partId, cockpit.timeline.film.name);
-  } else if (entry.beat.clip) {
+  if (entry.beat.clip) {
     video.src = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${entry.beat.clip}`);
   } else {
     video.removeAttribute("src");
@@ -289,7 +328,9 @@ function selectBeat(index, options = {}) {
   }
 
   const handling = entry.beat.handling;
-  const kindClass = handling.kind === "fits" ? "ok" : handling.kind === "missing" ? "warn" : "warn";
+  const kindClass = handling.kind === "fits" ? "ok" : "warn";
+  const target = targetOf(entry);
+  const job = latestJobFor(target);
   $("#c-pane-title").textContent = `Shot ${entry.shot.i} · beat ${entry.beat.k}`;
   $("#c-pane-body").innerHTML = `
     <div class="takes">${renderTakes(entry)}</div>
@@ -299,7 +340,7 @@ function selectBeat(index, options = {}) {
     <div class="kv">handling<b class="${kindClass}">${handling.label}</b></div>
     <div class="kv">keyframe<b>${entry.beat.has_keyframe ? "yes" : "missing"}</b></div>
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
-    <div class="kv">shot audio<b>${entry.shot.audio_secs.toFixed(1)} s</b></div>
+    ${job ? `<div class="kv">last job<b class="job-${job.state}">${job.kind} · ${job.state}</b></div>` : ""}
     <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>`;
 
   const grid = $("#c-pane-body .takes");
@@ -316,8 +357,7 @@ function renderTakes(entry) {
   const current = entry.beat.current_take || 0;
   return takes.map((take) => {
     const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
-    const secs = take.secs !== null && take.secs !== undefined
-      ? `${Number(take.secs).toFixed(2)} s` : "";
+    const secs = take.secs !== null && take.secs !== undefined ? `${Number(take.secs).toFixed(2)} s` : "";
     return `<div class="take${take.index === current ? " on" : ""}${take.exists ? "" : " gone"}"
         data-index="${take.index}">
       <video src="${url}#t=0.3" preload="metadata" muted playsinline></video>
@@ -342,13 +382,95 @@ async function pickTake(entry, index) {
     entry.beat.clip_secs = chosen && chosen.secs !== null ? Number(chosen.secs) : entry.beat.clip_secs;
     selectBeat(cockpit.selected);
   } catch (err) {
-    alert(`Could not switch take: ${err.message}`);
+    window.alert(`Could not switch take: ${err.message}`);
   }
+}
+
+/* jobs: queue a region, show its state on the beats */
+function latestJobFor(target) {
+  const hits = cockpit.jobs.filter((job) => (job.targets || []).includes(target));
+  return hits.length ? hits[hits.length - 1] : null;
+}
+
+function jobStates() {
+  const states = new Map();
+  cockpit.flat.forEach((entry) => {
+    const job = latestJobFor(targetOf(entry));
+    if (job) states.set(targetOf(entry), job.state);
+  });
+  return states;
+}
+
+function paintJobStates() {
+  const states = jobStates();
+  document.querySelectorAll(".tl-beat").forEach((block) => {
+    const entry = cockpit.flat[Number(block.dataset.beat)];
+    if (!entry) return;
+    const state = states.get(targetOf(entry));
+    ["queued", "running", "done", "failed", "cancelled"]
+      .forEach((name) => block.classList.remove(`job-${name}`));
+    if (state) block.classList.add(`job-${state}`);
+  });
+}
+
+async function refreshJobs() {
+  cockpit.jobs = await api(`/api/projects/${cockpit.projectId}/jobs`);
+  paintJobStates();
+  paintJobStrip();
+}
+
+function paintJobStrip() {
+  const strip = $("#c-jobs");
+  if (!strip) return;
+  const recent = cockpit.jobs.slice(-6).reverse();
+  if (!recent.length) { strip.innerHTML = ""; return; }
+  strip.innerHTML = recent.map((job) => `
+    <span class="job-chip job-${job.state}" title="${escapeHtml(job.detail || "")}">
+      ${job.kind} · ${job.targets.length} beat${job.targets.length === 1 ? "" : "s"} · ${job.state}
+    </span>`).join("");
+}
+
+async function refreshWorker() {
+  const pill = $("#worker-pill");
+  if (!pill) return;
+  try {
+    const status = await api("/api/worker");
+    pill.className = "pill" + (status.alive ? " good" : " bad");
+    pill.textContent = status.alive ? "worker: running" : "worker: off";
+  } catch (err) {
+    pill.textContent = "worker: ?";
+  }
+}
+
+async function queueJob(kind, targets) {
+  const list = targets || Array.from(cockpit.selection)
+    .map((index) => targetOf(cockpit.flat[index]));
+  const form = new FormData();
+  form.append("kind", kind);
+  form.append("targets", list.join(","));
+  try {
+    await api(`/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/jobs`,
+      { method: "POST", body: form });
+    await refreshJobs();
+  } catch (err) {
+    window.alert(`Could not queue that job: ${err.message}`);
+  }
+}
+
+function startPolling() {
+  if (cockpit.timer) clearInterval(cockpit.timer);
+  cockpit.timer = setInterval(async () => {
+    if ($("#cockpit").hidden) { clearInterval(cockpit.timer); cockpit.timer = null; return; }
+    const active = cockpit.jobs.some((job) => job.state === "queued" || job.state === "running");
+    if (active) { await refreshJobs(); await refreshWorker(); }
+  }, 3000);
 }
 
 function stepBeat(delta) {
   if (!cockpit.flat.length) return;
   const next = Math.max(0, Math.min(cockpit.flat.length - 1, cockpit.selected + delta));
+  cockpit.anchor = next;
+  cockpit.selection = new Set([next]);
   selectBeat(next);
 }
 

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -240,6 +241,56 @@ class WorkspaceEndpointTest(unittest.TestCase):
             f'/api/projects/{self.project["id"]}/parts/{self.part_id}/takes/current',
             data={"shot": 1, "beat": 0, "index": 0})
         self.assertEqual(response.status_code, 404)
+
+    # -- jobs --------------------------------------------------------
+    def test_worker_status_when_nothing_is_running(self):
+        body = self.client.get("/api/worker").json()
+        self.assertFalse(body["alive"])
+        self.assertFalse(body["stop_requested"])
+
+    def test_job_can_be_queued_for_a_region(self):
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/jobs',
+            data={"kind": "motion", "targets": "01_0, 01_1",
+                  "params": json.dumps({"tier": "fast", "frames": 97})})
+        self.assertEqual(response.status_code, 201, response.text)
+        job = response.json()
+        self.assertEqual(job["kind"], "motion")
+        self.assertEqual(job["targets"], ["01_0", "01_1"])
+        self.assertEqual(job["params"]["frames"], 97)
+        self.assertEqual(job["state"], "queued")
+        self.assertEqual(job["part"], self.part_id)
+
+    def test_job_kind_is_validated(self):
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/jobs',
+            data={"kind": "motion-blur", "targets": "01_0"})
+        self.assertEqual(response.status_code, 422)
+
+    def test_job_needs_a_real_part(self):
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/nope-p1/jobs',
+            data={"kind": "motion", "targets": "01_0"})
+        self.assertEqual(response.status_code, 422)
+
+    def test_job_listing_and_cancel(self):
+        created = self.client.post(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/jobs',
+            data={"kind": "motion", "targets": "01_0"}).json()
+        listed = self.client.get(f'/api/projects/{self.project["id"]}/jobs').json()
+        self.assertEqual([j["id"] for j in listed], [created["id"]])
+        cancelled = self.client.post(
+            f'/api/projects/{self.project["id"]}/jobs/{created["id"]}/cancel').json()
+        self.assertEqual(cancelled["state"], "cancelled")
+
+    def test_cancel_of_unknown_job_is_404(self):
+        response = self.client.post(
+            f'/api/projects/{self.project["id"]}/jobs/nope/cancel')
+        self.assertEqual(response.status_code, 404)
+
+    def test_stop_request_reaches_the_worker(self):
+        self.assertEqual(self.client.post("/api/worker/stop").status_code, 200)
+        self.assertTrue(self.client.get("/api/worker").json()["stop_requested"])
 
 
 if __name__ == "__main__":
