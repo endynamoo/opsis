@@ -4,7 +4,7 @@ python-multipart>=0.0.20
 httpx>=0.28
 
 # document extraction (permissive licences: PDFium BSD/Apache, MIT/BSD parsers)
-pypdfium2>=4.30
+pypdfium2>=5.15.2
 python-docx>=1.1
 trafilatura>=2.0
 beautifulsoup4>=4.15.0
