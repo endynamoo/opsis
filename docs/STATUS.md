@@ -13,7 +13,7 @@ this file says where the build actually is.
 | M2 | cockpit read-only: timeline, details pane, media, hash routes | **done** | real chapter: 22 shots, 52 beats, 412.8 s, 5 beats without a clip, 25 stretched, film 100 MB |
 | M3 | takes: store, switch, `assemble` honours them, skip-if-exists, `edits.json` | **done** | red/blue take test: switching the pointer changes the film's pixels |
 | M4 | jobs + worker outside the app, region jobs, timeline state | **done** | claim race, stop file, heartbeat, cross-project queue; worker task registered and exercised |
-| M4b | renderers: A14B graph, Comfy lifecycle, keyframes, narration, motion→take | **written, unproven** | 25 executor tests against fakes; no graph has been submitted to a real Comfy yet |
+| M4b | renderers: A14B graph, Comfy lifecycle, keyframes, narration, motion→take | **motion proven**; keyframes/narration written but never imported | one clip: Q3_K_M, 49 f, 4 steps, swap 20 → 7.14 GB peak, 4.2 min, `m01_0_t0.mp4` 3.08 s |
 | M5 | Director panel: prompts and look as editable fields, re-run a part | not started | — |
 | M6 | assemble from the cockpit with progress and a result view | partly: assemble runs as a job | no progress UI, no "open the film" action |
 | M7 | packaging: `Opsis.exe`, Inno Setup, runtime venvs re-homed out of `%TEMP%` | not started | — |

@@ -77,16 +77,51 @@ swapped block still crosses PCIe each step. Sizing down only pays when you also
 [STATUS.md](STATUS.md)). Every one of those is a `MotionConfig` field or a job `params`
 entry, so the benchmark matrix below is a parameter change, not a code change.
 
-## Benchmark matrix (agreed, waiting for a free GPU)
+## Measured on this box
 
-One clip each, same keyframe and seed, ~30 min total:
+RX 9070 XT, 16 GB, ROCm 7.14. Peak is Comfy's own line
+(`[Sampling] Max allocated memory`), wall time is the job's start-to-finish.
 
-| run | model | steps | swap | T5 | question |
-|---|---|---|---|---|---|
-| A | A14B Q4_K_M | 4 | 20 | fp8 | new baseline after the free wins |
-| B | A14B Q3_K_M | 4 | 12 | fp8 | does sizing down cost quality? (13.4 GB download) |
-| C | A14B Q4_K_M | 6 | 20 | fp8 | is 4 steps worse than 6? |
-| D | TI2V-5B | 4 | — | fp8 | the efficiency play; needs a 5B wrapper graph |
+| run | settings | peak | wall | outcome |
+|---|---|---|---|---|
+| Q4_K_M (the proven FaradayFilm wrapper) | 97 f, 6 steps, swap 20 | 10.92 GB | 7–9 min | clip |
+| Q4_K_M, first Opsis probe | 81 f, 4 steps, **swap 30** | 13.5 GB | 19+ min | no clip — abandoned |
+| **Q3_K_M, Opsis probe** | 49 f, 4 steps, swap 20 | **7.14 GB** | **4.2 min** | **clip: 3.08 s, 1024×576, 2.0 MB** |
+
+Two lessons with numbers behind them:
+
+- **`blocks_to_swap=30` is not a memory lever.** It used 4 GB *more* than swap 20 and
+  never finished in 19 minutes. Applying the LoRA after the swap re-materialises weights;
+  the swap does not save what it looks like it saves.
+- **Quant is the lever that works.** Q3_K_M at 49 frames peaks at 7.14 GB — the same
+  clip class as Q4 at 97 frames used 10.92 GB of a 15.92 GB card.
+
+## Sharing the card
+
+Budget on a 15.92 GB card with Rhapsode's `fluxgen --serve` beside us:
+
+| occupant | GB |
+|---|---|
+| Opsis motion, Q3_K_M, 49–81 f, swap 20 | 7.1 |
+| Rhapsode `fluxgen --serve` | 5.2 |
+| `llama-server` (storyboard lane) | 1.5 |
+| desktop (dwm, browser, editor) | ~1.5 |
+| **total** | **~15.3** — fits, with little slack |
+
+Q4_K_M does **not** fit in that list (10.9 + 5.2 + 1.5 is already over). That is why
+`config.json` now defaults motion to `Q3_K_M`, 4 steps, swap 20, and why a job that wants
+Q4 has to ask for it explicitly.
+
+## Benchmark matrix (partly run)
+
+One clip each, same keyframe and seed:
+
+| run | model | steps | swap | T5 | question | state |
+|---|---|---|---|---|---|---|
+| A | A14B Q4_K_M | 4 | 20 | fp8 | the free-wins baseline | not run |
+| B | A14B Q3_K_M | 4 | 20 | fp8 | does sizing down cost quality? | **ran** (49 f, 7.14 GB, 4.2 min) |
+| C | A14B Q4_K_M | 6 | 20 | fp8 | is 4 steps worse than 6? | not run |
+| D | TI2V-5B | 4 | — | fp8 | the efficiency play | needs a 5B wrapper graph |
 
 Record for each: wall time, peak `max_memory` from the server log, and frames at
 t=0 / mid / end for a side-by-side look.

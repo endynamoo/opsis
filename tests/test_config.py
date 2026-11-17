@@ -47,6 +47,20 @@ class ConfigTest(unittest.TestCase):
         cfg.ensure_dirs()
         self.assertTrue(cfg.projects_dir.is_dir())
 
+    def test_motion_defaults_fit_a_shared_card(self):
+        cfg = config.load(self.cfg_path)
+        self.assertEqual(cfg.motion["quant"], "Q3_K_M")
+        self.assertEqual(cfg.motion["steps"], 4)
+        self.assertEqual(cfg.motion["blocks_to_swap"], 20)
+
+    def test_motion_settings_roundtrip(self):
+        cfg = config.load(self.cfg_path, motion={"quant": "Q4_K_M", "frames": 97})
+        cfg.save()
+        again = config.load(self.cfg_path)
+        self.assertEqual(again.motion["quant"], "Q4_K_M")
+        self.assertEqual(again.motion["frames"], 97)
+        self.assertEqual(again.motion["steps"], 4)   # untouched keys keep their default
+
 
 if __name__ == "__main__":
     unittest.main()

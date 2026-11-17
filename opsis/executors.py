@@ -138,15 +138,40 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
     log = jobs.log_path(project_dir, job)
     transcode = transcode or _transcode
 
+    # Job params win, then the box's config defaults, then MotionConfig's own.
+    defaults = dict(getattr(cfg, "motion", {}) or {})
+
+    def setting(name: str, fallback, cast=int):
+        value = params.get(name)
+        if value is None or value == "":
+            value = defaults.get(name)
+        if value is None or value == "":
+            return fallback
+        return cast(value) if cast is not None else value
+
+    frames_setting = setting("frames", 0)
     config = a14b.MotionConfig(
-        frames=int(params.get("frames") or 97),
-        steps=int(params.get("steps") or 4),
-        blocks_to_swap=int(params.get("blocks_to_swap")
-                           if params.get("blocks_to_swap") is not None else 20),
-        width=int(params.get("width") or 832),
-        height=int(params.get("height") or 480),
+        frames=frames_setting or 97,
+        steps=setting("steps", 4),
+        blocks_to_swap=setting("blocks_to_swap", 20),
+        width=setting("width", 832),
+        height=setting("height", 480),
         use_lora=bool(params.get("use_lora", True)),
     )
+    quant = params.get("quant") or defaults.get("quant")
+    if quant:
+        from dataclasses import replace
+
+        high, low = a14b.models_for(str(quant))
+        config = replace(config, high_model=high, low_model=low)
+    if params.get("high_model"):
+        from dataclasses import replace
+
+        config = replace(config, high_model=str(params["high_model"]))
+    if params.get("low_model"):
+        from dataclasses import replace
+
+        config = replace(config, low_model=str(params["low_model"]))
 
     comfy = client or comfy_service.client(cfg, log)
     if ensure:
@@ -176,7 +201,7 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
                                     beat_text)
         seed = int(params.get("seed") or (42 + beat_number))
-        if "frames" not in params:
+        if not frames_setting:
             config = _with_frames(config, wanted.get(target) or 6.0)
 
         graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,

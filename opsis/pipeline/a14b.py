@@ -108,6 +108,13 @@ def build(cfg: MotionConfig, *, image: str, prompt: str, seed: int,
     return graph
 
 
+def models_for(quant: str) -> tuple[str, str]:
+    """The two file names for a quant suffix, e.g. 'Q3_K_M'."""
+    suffix = quant if quant.startswith("Q") else f"Q{quant}"
+    return (f"Wan2.2-I2V-A14B-HighNoise-{suffix}.gguf",
+            f"Wan2.2-I2V-A14B-LowNoise-{suffix}.gguf")
+
+
 def motion_prompt(style: str, subject: str, action: str) -> str:
     """The prompt the pipeline has been using, assembled from project data."""
     parts = [p for p in (style, subject) if p.strip()]

@@ -97,8 +97,9 @@ class ComfyClientTest(unittest.TestCase):
         self.assertTrue(client.up())
 
     def test_ensure_refuses_without_main_py(self):
-        client = comfy.Comfy(comfy_root=Path(tempfile.mkdtemp()),
-                             python=Path("python"))
+        client = comfy.Comfy(
+            comfy_root=Path(tempfile.mkdtemp()), python=Path("python"),
+            get_json=lambda *a, **k: (_ for _ in ()).throw(OSError()))  # never "up"
         with self.assertRaises(comfy.ComfyError) as ctx:
             client.ensure(timeout=1)
         self.assertIn("main.py", str(ctx.exception))
@@ -269,6 +270,33 @@ class MotionExecutorTest(unittest.TestCase):
         executors.motion(self.project_dir, job, self.cfg, client=fake,
                          transcode=lambda s, d: Path(d).write_bytes(b"x"))
         self.assertEqual(fake.submitted[0]["3"]["inputs"]["blocks_to_swap"], 12)
+
+    def test_a_quant_swaps_both_model_files(self):
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        fake = FakeComfy(produced)
+        job = jobs.create(self.project_dir, "motion", ["01_0"], part_id="ch01-p1",
+                          params={"quant": "Q3_K_M"})
+        executors.motion(self.project_dir, job, self.cfg, client=fake,
+                         transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        graph = fake.submitted[0]
+        self.assertIn("Q3_K_M", graph["1"]["inputs"]["model"])
+        self.assertIn("Q3_K_M", graph["2"]["inputs"]["model"])
+        self.assertIn("HighNoise", graph["1"]["inputs"]["model"])
+        self.assertIn("LowNoise", graph["2"]["inputs"]["model"])
+
+    def test_a_job_with_no_params_uses_the_box_defaults(self):
+        """Pressing Regenerate must not default to the quant that does not fit."""
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        fake = FakeComfy(produced)
+        job = jobs.create(self.project_dir, "motion", ["01_0"], part_id="ch01-p1")
+        executors.motion(self.project_dir, job, self.cfg, client=fake,
+                         transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        graph = fake.submitted[0]
+        self.assertIn("Q3_K_M", graph["1"]["inputs"]["model"])
+        self.assertEqual(graph["3"]["inputs"]["blocks_to_swap"], 20)
+        self.assertEqual(graph["13"]["inputs"]["steps"], 4)
 
 
 class PipelineExecutorTest(unittest.TestCase):
