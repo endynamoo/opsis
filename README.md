@@ -100,6 +100,7 @@ any older workspace keep working untouched.
 
 | | |
 |---|---|
+| [docs/INSTALL.md](docs/INSTALL.md) | environment, running the app, the worker, paths |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, data model, API, worker, GPU policy |
 | [docs/STATUS.md](docs/STATUS.md) | what works now, what is blocked, what is next |
 | [docs/USAGE.md](docs/USAGE.md) | the cockpit, keyboard, jobs, takes |
@@ -108,7 +109,7 @@ any older workspace keep working untouched.
 | [docs/licenses.md](docs/licenses.md) | dependency licences and the policy |
 | [docs/superpowers/specs/](docs/superpowers/specs/) | the design document |
 | [docs/superpowers/plans/](docs/superpowers/plans/) | the implementation plan |
-| [AGENTS.md](AGENTS.md) | install/run guide written for an agent |
+| [AGENTS.md](AGENTS.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | agent rules · how work gets reviewed and merged |
 
 ## Licence
 
