@@ -19,6 +19,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -37,11 +38,13 @@ def _keyframe_source() -> Path:
 
 
 def build(cfg, *, frames: int, steps: int, swap: int, seconds: float,
-          quant: str | None = None) -> tuple[Path, dict]:
-    existing = cfg.projects_dir / "vram-probe"
-    if existing.exists():          # a throwaway: a second run starts clean
-        shutil.rmtree(existing)
-    project = store.create(cfg.projects_dir, "VRAM probe")
+          quant: str | None = None, clean: bool = False) -> tuple[Path, dict]:
+    if clean:                       # a throwaway: clear old probes, tolerating open logs
+        for old in cfg.projects_dir.glob("vram-probe*"):
+            shutil.rmtree(old, ignore_errors=True)
+    # A fresh name each run: Comfy keeps its log handle inside the project, so
+    # reusing a name means trying to delete a file another process has open.
+    project = store.create(cfg.projects_dir, f"VRAM probe {time.strftime('%H%M%S')}")
     folder = project.dir / "workspace"
     for name in ("frames", "audio", "motion"):
         (folder / name).mkdir(parents=True, exist_ok=True)
@@ -82,12 +85,14 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=4.5)
     parser.add_argument("--quant", default=None,
                         help="model quant suffix, e.g. Q3_K_M (default: the config's files)")
+    parser.add_argument("--clean", action="store_true", help="delete older probe projects first")
     args = parser.parse_args()
 
     cfg = config.load()
     cfg.ensure_dirs()
     project_dir, job = build(cfg, frames=args.frames, steps=args.steps,
-                             swap=args.swap, seconds=args.seconds, quant=args.quant)
+                             swap=args.swap, seconds=args.seconds, quant=args.quant,
+                             clean=args.clean)
     print(f"project: {project_dir}")
     print(f"job:     {job['id']}  frames={args.frames} steps={args.steps} "
           f"swap={args.swap} quant={args.quant or 'default'}")

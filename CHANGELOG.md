@@ -11,6 +11,12 @@ when that copy is stale.
 
 ## [Unreleased]
 
+### Added
+
+- The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M,
+  49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings
+  that produced it.
+
 ### Changed
 
 - The motion prompt is composed so the action belongs to the character rather than to the scene.
@@ -19,6 +25,8 @@ when that copy is stale.
 ### Fixed
 
 - Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
+- Starting the worker no longer leaves stale copies running: an old worker keeps the
+  modules it loaded, so Comfy reports every node as cached and "renders" in 0.01 s.
 
 ### Tests
 
