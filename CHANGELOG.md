@@ -27,6 +27,7 @@ when that copy is stale.
 ### Changed
 
 - The motion prompt is composed so the action belongs to the character rather than to the scene.
+- The Director keeps the beats inside the film's palette and keeps his face visible.
 - Motion defaults to the Q3_K_M quant, the one the render path was proven on.
 
 ### Fixed
