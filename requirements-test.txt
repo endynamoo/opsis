@@ -3,6 +3,11 @@
 fastapi>=0.163.0
 uvicorn[standard]>=0.34
 python-multipart>=0.0.33
+# Two HTTP clients, on purpose. fastapi.testclient runs on httpx2: starlette's
+# test client imports httpx2 first and only warns when it falls back to httpx.
+# opsis/ingest.py:extract_url still uses httpx for its fetch, and the URL tests
+# in tests/test_ingest.py import that module, so httpx has to stay installed.
+httpx2>=2.16.2
 httpx>=0.28
 pypdfium2>=5.15.2
 python-docx>=1.1
