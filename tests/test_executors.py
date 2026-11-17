@@ -63,6 +63,23 @@ class GraphTest(unittest.TestCase):
         self.assertIn("1940s cel", prompt)
         self.assertIn("hands turn", prompt)
 
+    def test_prompt_keeps_the_action_with_the_one_character(self):
+        """A beat that names a body part must not invite a stranger's hand."""
+        prompt = a14b.motion_prompt("1940s cel", "Faraday at the bench",
+                                    "A hand adjusts a copper loop",
+                                    identity="A distinguished man in a black tailcoat.")
+        self.assertIn("black tailcoat", prompt)
+        self.assertIn("only person in frame", prompt)
+        self.assertIn("his own hands", prompt)
+        self.assertIn("A hand adjusts a copper loop", prompt)
+
+    def test_negative_forbids_extra_limbs(self):
+        graph = a14b.build(a14b.MotionConfig(), image="i.png", prompt="p", seed=1,
+                           prefix="x")
+        negative = graph["8"]["inputs"]["negative_prompt"]
+        for phrase in ("extra hands", "disembodied hand", "a second person"):
+            self.assertIn(phrase, negative)
+
     def test_frames_cover_the_beat_and_respect_the_cap(self):
         self.assertEqual(a14b.frames_for(6.0) % 4, 1)
         self.assertLessEqual(a14b.frames_for(31.0), 97)

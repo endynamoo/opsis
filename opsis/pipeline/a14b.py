@@ -26,7 +26,11 @@ class MotionConfig:
     steps: int = 4              # the LoRA is distilled for four
     blocks_to_swap: int = 20
     shift: float = 8.0
-    negative: str = "static, worst quality, blurry, text, watermark"
+    negative: str = (
+        "static, worst quality, blurry, text, watermark, extra hands, extra arms, "
+        "disembodied hand, a second person, someone entering frame, cropped limb, "
+        "plain white sleeve"
+    )
     use_lora: bool = True
     extra: dict = field(default_factory=dict)
 
@@ -115,11 +119,19 @@ def models_for(quant: str) -> tuple[str, str]:
             f"Wan2.2-I2V-A14B-LowNoise-{suffix}.gguf")
 
 
-def motion_prompt(style: str, subject: str, action: str) -> str:
-    """The prompt the pipeline has been using, assembled from project data."""
-    parts = [p for p in (style, subject) if p.strip()]
+def motion_prompt(style: str, subject: str, action: str, identity: str = "") -> str:
+    """Compose the motion prompt so the action belongs to the one character.
+
+    A beat like "a hand adjusts a copper loop" names a body part, not a person, and
+    the model obliges by growing a hand in from off-frame — the sleeve of a stranger
+    who is in no other frame. Naming the character and saying the action is his own
+    keeps the figure intact; the negative prompt forbids the extra limbs.
+    """
+    who = subject.strip() or "the man"
+    parts = [p for p in (identity, style) if p.strip()]
     body = ". ".join(parts) if parts else "hand-painted cel animation"
-    return f"{body}. ACTION: {action.strip()[:180]}"
+    return (f"{body}. {who} is the only person in frame and the action is performed by "
+            f"him with his own hands. ACTION: {action.strip()[:180]}")
 
 
 def frames_for(seconds: float, cap: int = 97) -> int:
