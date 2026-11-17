@@ -26,6 +26,9 @@ BODY_ONLY = re.compile(
     r"^(?:a|the)?\s*(?:close[- ]?up\s+(?:of|on)\s+)?(?:a|the)?\s*"
     r"(hand|hands|arm|arms|fingers?|face|foot|feet|leg|legs)\b", re.I)
 ESTABLISHED = re.compile(r"\b(he|his|him|she|her)\b", re.I)
+TURNED_AWAY = re.compile(
+    r"\b(back to (?:the )?(?:viewer|camera)|from behind|face (?:hidden|obscured|away))\b",
+    re.I)
 MIN_BEATS, MAX_BEATS = 2, 3
 
 SYSTEM = (
@@ -40,13 +43,18 @@ SYSTEM = (
     "- The action is something he does in that room. The camera may move; the figure "
     "stays in frame.\n"
     "- Keep the setting identical across beats. Change the framing, not the place.\n"
+    "- Stay inside the palette named in the style. Do not invent colours the style "
+    "does not contain: no blue sparks in a warm amber film.\n"
+    "- The viewer must see his face in at least {low_minus_one} of the beats; only one "
+    "beat may turn him away or hide his face.\n"
     "- No other people, no text, no captions.\n"
     "Reply ONLY with a JSON array of {low} to {high} strings, each under 40 words."
 )
 
 
 def system_prompt(subject: str) -> str:
-    return SYSTEM.format(subject=subject or "the man", low=MIN_BEATS, high=MAX_BEATS)
+    return SYSTEM.format(subject=subject or "the man", low=MIN_BEATS, high=MAX_BEATS,
+                         low_minus_one=max(1, MIN_BEATS - 1))
 
 
 def user_prompt(shot: dict, subject: str, style: str) -> str:
@@ -88,6 +96,9 @@ def vet(beats: list[str], subject: str) -> list[str]:
     for beat in beats:
         if body_only(beat, subject):
             problems.append(f"'{beat[:60]}…' shows only a body part; make it his, in frame")
+    turned = [b for b in beats if TURNED_AWAY.search(b)]
+    if len(turned) > 1:
+        problems.append("only one beat may turn him away or hide his face")
     return problems
 
 

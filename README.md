@@ -133,6 +133,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Changed**
 
 - The motion prompt is composed so the action belongs to the character rather than to the scene.
+- The Director keeps the beats inside the film's palette and keeps his face visible.
 - Motion defaults to the Q3_K_M quant, the one the render path was proven on.
 
 **Fixed**
@@ -150,12 +151,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-### 0.1.0 - 2026-11-17
-
-**Added**
-
-- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
-
-*...and 11 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 12 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
