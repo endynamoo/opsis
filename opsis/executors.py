@@ -199,7 +199,7 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
 
         beat_text = _beat_text(shot, beat_number)
         prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
-                                    beat_text)
+                                    beat_text, look.get("identity", ""))
         seed = int(params.get("seed") or (42 + beat_number))
         if not frames_setting:
             config = _with_frames(config, wanted.get(target) or 6.0)
