@@ -139,14 +139,8 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Fixed**
 
-- Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
+- A render whose ComfyUI disappears now says "Comfy stopped answering" instead of surfacing a raw connection error.
 
-### 0.1.1 - 2026-11-17
-
-**Changed**
-
-- Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
-
-*...and 14 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 16 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
