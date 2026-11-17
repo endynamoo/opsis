@@ -19,3 +19,6 @@ projects/
 .vscode/
 .idea/
 Thumbs.db
+
+# tool output
+*_audit.txt
