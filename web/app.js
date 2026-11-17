@@ -120,6 +120,9 @@ async function openProject(id) {
     `${p.chapter_count} chapters`, `${p.paragraph_count} paragraphs`,
     p.source && p.source.kind ? `source: ${p.source.kind}` : null].filter(Boolean).join(" · ");
   $("#d-part-size").value = p.part_size;
+  $("#look-subject").value = (p.look || {}).subject || "";
+  $("#look-identity").value = (p.look || {}).identity || "";
+  $("#look-style").value = (p.look || {}).style || "";
 
   const select = $("#ws-part");
   select.innerHTML = p.parts.map((part) =>
@@ -165,8 +168,25 @@ function renderChapters(p) {
   });
 }
 
-async function attachWorkspace() {
-  const status = $("#ws-status");
+async function saveLook() {
+  if (!current) return;
+  const status = $("#look-status");
+  const form = new FormData();
+  form.append("subject", $("#look-subject").value);
+  form.append("identity", $("#look-identity").value);
+  form.append("style", $("#look-style").value);
+  say(status, "Saving…");
+  try {
+    current = await api(`/api/projects/${current.id}/look`,
+      { method: "PATCH", body: form });
+    say(status, "Saved. New renders use these words.", "ok");
+    await loadProjects();
+  } catch (err) {
+    say(status, err.message, "bad");
+  }
+}
+
+async function attachWorkspace() {  const status = $("#ws-status");
   const form = new FormData();
   form.append("part_id", $("#ws-part").value);
   form.append("path", $("#ws-path").value.trim());
@@ -281,13 +301,24 @@ function renderActions() {
     <button id="j-motion" class="primary">Regenerate motion</button>
     <button id="j-keyframes">Keyframes</button>
     <button id="j-voice">Voice</button>
+    <button id="j-director">Rewrite beats</button>
     <button id="j-assemble">Assemble</button>
     <span class="pill" id="worker-pill">worker: ?</span>`;
   $("#j-motion").onclick = () => queueJob("motion");
   $("#j-keyframes").onclick = () => queueJob("keyframes");
   $("#j-voice").onclick = () => queueJob("voice");
+  $("#j-director").onclick = () => queueJob("director", selectedShots());
   $("#j-assemble").onclick = () => queueJob("assemble", [cockpit.partId]);
   paintSelection();
+}
+
+function selectedShots() {
+  const shots = new Set();
+  cockpit.selection.forEach((index) => {
+    const entry = cockpit.flat[index];
+    if (entry) shots.add(String(entry.shot.i));
+  });
+  return Array.from(shots);
 }
 
 function paintSelection() {
@@ -493,6 +524,7 @@ function wire() {
   $("#create").onclick = createProject;
   $("#replan").onclick = replan;
   $("#attach").onclick = attachWorkspace;
+  $("#look-save").onclick = saveLook;
   $("#back").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
   $("#c-back").onclick = () => {
     setHash(`#/p/${cockpit.projectId || current.id}`);

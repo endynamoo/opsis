@@ -16,6 +16,13 @@ when that copy is stale.
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M,
   49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings
   that produced it.
+- **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local
+  model rewrites them so each beat names the character and the action is his — no more
+  camera directions on a lone body part. The previous `shots.json` is archived first, a
+  shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **The look is editable in the app.** Who is in the film, the identity paragraph and the
+  style live on the project and are used by keyframes, motion and the Director; the
+  panel says so where you type.
 
 ### Changed
 

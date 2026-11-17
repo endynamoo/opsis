@@ -23,7 +23,7 @@ from pathlib import Path
 _WRITE_LOCK = threading.Lock()
 ROTATE_ATTEMPTS = 6
 
-KINDS = ("keyframes", "motion", "voice", "assemble")
+KINDS = ("keyframes", "motion", "voice", "assemble", "director")
 FINISHED = ("done", "failed", "cancelled")
 
 

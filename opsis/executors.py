@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 
 from . import comfy as comfy_service
-from . import jobs, proc, store, takes, workspace
-from .pipeline import a14b
+from . import jobs, lane as lane_service, proc, store, takes, workspace
+from .pipeline import a14b, director as director_mod
 from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
@@ -300,6 +300,31 @@ def _probe(path: Path) -> float | None:
         return None
 
 
+def director(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
+    """Rewrite the beats of the touched shots so the action belongs to the character."""
+    folder = _workspace(project_dir, job.get("part") or "")
+    project = _load(project_dir)
+    look = project.data.get("look") or {}
+    params = job.get("params") or {}
+    log = jobs.log_path(project_dir, job)
+
+    targets = [str(t) for t in job["targets"]]
+    only = None if "all" in targets else set(_shots_from_targets(folder, targets))
+    subject = params.get("subject") or look.get("subject") or "the man"
+    style = params.get("style") or look.get("style") or "hand-painted cel animation"
+
+    lane = lane or lane_service.client(cfg, log)
+    lane.ensure()
+
+    report = director_mod.rewrite(folder / "shots.json", lane=lane, subject=subject,
+                                  style=style, only=only, force=True)
+    if report["problems"]:
+        bad = ", ".join(str(k) for k in sorted(report["problems"]))
+        raise ExecutorUnavailable(
+            f"the director could not fix shots {bad}; their beats were kept")
+    return f"director: {report['changed']} shot(s) rewritten"
+
+
 def assemble(project_dir: Path, job: dict, cfg) -> str:
     """Cut the part's film from what is on disk, honouring takes.json and edits.json."""
     folder = _workspace(project_dir, job.get("part") or "")
@@ -317,6 +342,7 @@ EXECUTORS = {
     "motion": motion,
     "voice": voice,
     "assemble": assemble,
+    "director": director,
 }
 
 

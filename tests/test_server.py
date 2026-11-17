@@ -292,6 +292,28 @@ class WorkspaceEndpointTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/worker/stop").status_code, 200)
         self.assertTrue(self.client.get("/api/worker").json()["stop_requested"])
 
+    def test_look_can_be_edited(self):
+        created = self.client.post("/api/projects", data={"title": "Look", "text": BOOK}).json()
+        response = self.client.patch(f'/api/projects/{created["id"]}/look', data={
+            "subject": "Faraday",
+            "style": "1940s cel animation",
+            "identity": "a man in a black tailcoat",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        look = response.json()["look"]
+        self.assertEqual(look["subject"], "Faraday")
+        self.assertEqual(look["identity"], "a man in a black tailcoat")
+        fetched = self.client.get(f'/api/projects/{created["id"]}').json()["look"]
+        self.assertEqual(fetched["style"], "1940s cel animation")
+
+    def test_a_director_job_can_be_queued(self):
+        created = self.client.post("/api/projects", data={"title": "Dir", "text": BOOK}).json()
+        response = self.client.post(
+            f'/api/projects/{created["id"]}/parts/{created["parts"][0]["id"]}/jobs',
+            data={"kind": "director", "targets": "1,2"})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["kind"], "director")
+
 
 if __name__ == "__main__":
     unittest.main()

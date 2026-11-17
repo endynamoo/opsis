@@ -77,6 +77,27 @@
       <span id="ws-status" class="status"></span>
     </div>
 
+    <details class="director" open>
+      <summary>Director — the words every render starts from</summary>
+      <p class="sub">These belong to the project, not to the code. The director rewrites a
+        shot's beats so the action is the character's, not a camera direction on a body part.</p>
+      <label>Who is in the film
+        <input id="look-subject" placeholder="Faraday">
+      </label>
+      <label>Identity (used in keyframes and motion)
+        <textarea id="look-identity" rows="3"
+          placeholder="A distinguished man in his forties, black Regency tailcoat…"></textarea>
+      </label>
+      <label>Style
+        <textarea id="look-style" rows="2"
+          placeholder="1940s hand-drawn cel animation, warm amber tones, film grain"></textarea>
+      </label>
+      <div class="actions">
+        <button id="look-save">Save the look</button>
+        <span id="look-status" class="status"></span>
+      </div>
+    </details>
+
     <table class="chapters" id="d-chapters"></table>
   </section>
 </main>

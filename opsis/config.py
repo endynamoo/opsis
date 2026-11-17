@@ -24,6 +24,11 @@ DEFAULT_PATHS = {
         r"C:\Users\corte\AppData\Local\Temp\opencode\chatterbox-spike\.venv\Scripts\python.exe"
     ),
     "llama_server": r"C:\Apps\Llama Fork\llama-server.exe",
+    "lane_model": (
+        r"C:\Users\corte\.cache\huggingface\hub\models--lmstudio-community--Qwen3-4B-"
+        r"Instruct-2507-GGUF\snapshots\4edb920b6f14e3b9284d4502a6485103d72cde05"
+        r"\Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+    ),
 }
 
 # Motion defaults for this box: Q3_K_M fits beside a 5-6 GB co-tenant, where

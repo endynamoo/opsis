@@ -127,6 +127,8 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Added**
 
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
+- **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local model rewrites them so each beat names the character and the action is his — no more camera directions on a lone body part. The previous `shots.json` is archived first, a shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **The look is editable in the app.** Who is in the film, the identity paragraph and the style live on the project and are used by keyframes, motion and the Director; the panel says so where you type.
 
 **Changed**
 
@@ -153,12 +155,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Added**
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
-- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
-- Project store, config and health endpoints, and the subprocess guard.
-- Workspace adoption, a read-only timeline, and the cockpit UI with its details pane.
-- Take store: `takes.json` honoured by assemble, with the take sheet in the pane.
-- Job model and a worker outside the app, region jobs from the timeline, worker liveness in the cockpit.
 
-*...and 6 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 11 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
