@@ -2,7 +2,7 @@
 # installs in seconds; OCR tests skip when winsdk is absent.
 fastapi>=0.163.0
 uvicorn[standard]>=0.34
-python-multipart>=0.0.20
+python-multipart>=0.0.33
 httpx>=0.28
 pypdfium2>=5.15.2
 python-docx>=1.1
