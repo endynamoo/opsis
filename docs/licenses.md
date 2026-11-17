@@ -51,3 +51,14 @@ It prints `ok` / `tolerated` / `CHECK` / `unknown` per installed distribution.
 | tzdata | Apache-2.0 | dateparser's timezone data |
 
 Audit snapshot: 2026-11-17, Python 3.12.10, 51 distributions, no GPL/AGPL/proprietary.
+
+## Model weights and LoRAs
+
+Weights are neither pip dependencies nor files in git — they are downloaded or
+converted locally — but the rule is the same: a declared licence that permits
+redistribution and commercial use, recorded with the hash we verified.
+
+The stack, the quantisation ladder, the per-machine sizing table and the one
+remaining undeclared source are in **[models.md](models.md)**.
+`tools/model_audit.py` prints what is actually on this machine and flags anything
+without a declaration.

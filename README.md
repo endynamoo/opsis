@@ -13,6 +13,9 @@ you like, re-render that region, assemble.
 
 Pre-alpha. Design in progress; see `docs/superpowers/specs/`.
 
+Model stack, quantisation ladder, machine sizing and licences: [docs/models.md](docs/models.md).
+Dependency and weight licences: [docs/licenses.md](docs/licenses.md).
+
 ## Shape
 
 Same family as Rhapsode so the two apps share patterns rather than code:
