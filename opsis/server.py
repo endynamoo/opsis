@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, config as config_mod, ingest, jobs, ocr,
+from . import (__version__, config as config_mod, continuity, ingest, jobs, ocr,
                segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -234,6 +234,24 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         view = takes.beat_view(takes.load(folder), folder / "motion", shot, beat)
         return view
+
+    # -------------------------------------------------------- continuity
+    @app.get("/api/projects/{pid}/continuity")
+    def continuity_summary(pid: str):
+        """What the project has established, and what the checker has found."""
+        project = _load(pid)
+        return continuity.summary(project.dir)
+
+    @app.get("/api/projects/{pid}/parts/{part_id}/continuity")
+    def part_continuity(pid: str, part_id: str):
+        """Findings for one part, whole and by beat target."""
+        project = _load(pid)
+        part = next((p for p in project.data.get("parts", []) if p["id"] == part_id), None)
+        if part is None:
+            raise HTTPException(404, "no such part")
+        report = continuity.part_report(project.dir, part_id)
+        report["part"] = part
+        return report
 
     # ------------------------------------------------------------- jobs
     @app.get("/api/worker")

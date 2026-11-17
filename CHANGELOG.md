@@ -13,6 +13,13 @@ when that copy is stale.
 
 ### Added
 
+- **Continuity checking.** *Check continuity* reads a part's beats, pulls out what earlier
+  chapters established — who is present, how they look, what they wear or carry, where a
+  prop is, time of day, what someone knows — and flags the beats that contradict it. Each
+  finding names the conflict, its severity and the earlier beat it came from; clicking the
+  source selects that beat in the timeline. Findings never block an assemble or a render.
+  The fact ledger lives in the project (`continuity/facts.json`), so re-running a part
+  costs one model pass over its beats and never duplicates what it already knows.
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M,
   49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings
   that produced it.
@@ -39,6 +46,9 @@ when that copy is stale.
   7.1. The code path stays for a card where its kernels are faster.
 
 ### Changed
+
+- A job cancelled while it is running now stays cancelled, instead of being recorded as
+  done or failed when the executor returns.
 
 - The motion prompt is composed so the action belongs to the character rather than to the scene.
 - The Director keeps the beats inside the film's palette and keeps his face visible.

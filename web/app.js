@@ -228,7 +228,7 @@ async function replan() {
 const cockpit = {
   projectId: null, partId: null, timeline: null, flat: [],
   selected: -1, anchor: -1, selection: new Set(),
-  jobs: [], timer: null,
+  jobs: [], continuity: { findings: [], by_beat: {}, checked: 0 }, timer: null,
 };
 
 function flattenBeats(timeline) {
@@ -267,6 +267,7 @@ async function openCockpit(projectId, partId) {
   renderActions();
   selectBeat(0);
   await refreshJobs();
+  await refreshContinuity();
   await refreshWorker();
   startPolling();
 }
@@ -308,12 +309,14 @@ function renderActions() {
     <button id="j-keyframes">Keyframes</button>
     <button id="j-voice">Voice</button>
     <button id="j-director">Rewrite beats</button>
+    <button id="j-continuity">Check continuity</button>
     <button id="j-assemble">Assemble</button>
     <span class="pill" id="worker-pill">worker: ?</span>`;
   $("#j-motion").onclick = () => queueJob("motion");
   $("#j-keyframes").onclick = () => queueJob("keyframes");
   $("#j-voice").onclick = () => queueJob("voice");
   $("#j-director").onclick = () => queueJob("director", selectedShots());
+  $("#j-continuity").onclick = () => queueJob("continuity", ["all"], { force: true });
   $("#j-assemble").onclick = () => queueJob("assemble", [cockpit.partId]);
   paintSelection();
 }
@@ -330,7 +333,7 @@ function selectedShots() {
 function paintSelection() {
   const count = cockpit.selection.size;
   $("#c-actions").querySelectorAll("button").forEach((button) => {
-    if (button.id === "j-assemble") return;
+    if (button.id === "j-assemble" || button.id === "j-continuity") return;
     button.disabled = count === 0;
   });
   document.querySelectorAll(".tl-beat").forEach((block) => {
@@ -363,11 +366,18 @@ function selectBeat(index) {
     video.removeAttribute("src");
     video.load();
   }
+  renderBeatPane();
+}
+
+function renderBeatPane() {
+  const entry = cockpit.flat[cockpit.selected];
+  if (!entry) return;
 
   const handling = entry.beat.handling;
   const kindClass = handling.kind === "fits" ? "ok" : "warn";
   const target = targetOf(entry);
   const job = latestJobFor(target);
+  const findings = (cockpit.continuity.by_beat || {})[target] || [];
   $("#c-pane-title").textContent = `Shot ${entry.shot.i} · beat ${entry.beat.k}`;
   $("#c-pane-body").innerHTML = `
     <div class="takes">${renderTakes(entry)}</div>
@@ -378,7 +388,9 @@ function selectBeat(index) {
     <div class="kv">keyframe<b>${entry.beat.has_keyframe ? "yes" : "missing"}</b></div>
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
     ${job ? `<div class="kv">last job<b class="job-${job.state}">${job.kind} · ${job.state}</b></div>` : ""}
-    <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>`;
+    <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>
+    ${findings.length ? `<div class="cont-block"><div class="cont-head">Continuity</div>
+      ${findings.map((finding) => findingHtml(finding)).join("")}</div>` : ""}`;
 
   const grid = $("#c-pane-body .takes");
   if (grid) {
@@ -386,6 +398,98 @@ function selectBeat(index) {
       cell.onclick = () => pickTake(entry, Number(cell.dataset.index));
     });
   }
+  wireFindingLinks($("#c-pane-body"));
+}
+
+/* ----------------------------------------------------------- continuity */
+function sourceLabel(fact) {
+  const p = (fact && fact.provenance) || {};
+  return `${p.chapter || "?"} s${String(p.shot || 0).padStart(2, "0")} b${p.beat || 0}`;
+}
+
+function findingHtml(finding, withTarget) {
+  const fact = finding.fact || {};
+  const provenance = fact.provenance || {};
+  const label = sourceLabel(fact);
+  const why = fact.statement ? `<b>${escapeHtml(fact.statement)}</b>` : "";
+  const cross = provenance.part === cockpit.partId
+    ? `<a href="#" data-src="${String(provenance.shot || 0).padStart(2, "0")}_${provenance.beat || 0}">${label}</a>`
+    : `<span class="xref">${label}</span>`;
+  const target = withTarget
+    ? ` data-target="${escapeHtml(finding.target || "")}" class="finding ${escapeHtml(finding.severity)} clickable"`
+    : ` class="finding ${escapeHtml(finding.severity)}"`;
+  return `<div${target}>
+    <div class="fhead"><span class="sev">${escapeHtml(finding.severity)}</span>
+      <span class="expl">${escapeHtml(finding.explanation || "")}</span></div>
+    <div class="fsrc">conflicts with ${why} ${cross}</div>
+    ${finding.span ? `<div class="fspan">“${escapeHtml(finding.span)}”</div>` : ""}
+  </div>`;
+}
+
+function wireFindingLinks(root) {
+  if (!root) return;
+  root.querySelectorAll("a[data-src]").forEach((link) => {
+    link.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      selectTarget(link.dataset.src);
+    };
+  });
+  root.querySelectorAll(".finding.clickable[data-target]").forEach((row) => {
+    row.onclick = () => selectTarget(row.dataset.target);
+  });
+}
+
+function selectTarget(target) {
+  const index = cockpit.flat.findIndex((entry) => targetOf(entry) === target);
+  if (index < 0) return;
+  cockpit.anchor = index;
+  cockpit.selection = new Set([index]);
+  selectBeat(index);
+}
+
+function paintContinuity() {
+  const byBeat = cockpit.continuity.by_beat || {};
+  document.querySelectorAll(".tl-beat").forEach((block) => {
+    const entry = cockpit.flat[Number(block.dataset.beat)];
+    ["high", "medium", "low"].forEach((name) => block.classList.remove(`cont-${name}`));
+    if (!entry) return;
+    const items = byBeat[targetOf(entry)] || [];
+    if (!items.length) return;
+    const worst = items.some((f) => f.severity === "high") ? "high"
+      : items.some((f) => f.severity === "medium") ? "medium" : "low";
+    block.classList.add(`cont-${worst}`);
+  });
+}
+
+function paintFindingsStrip() {
+  const strip = $("#c-continuity");
+  if (!strip) return;
+  const data = cockpit.continuity || {};
+  const findings = data.findings || [];
+  const checked = data.checked || 0;
+  const errors = data.errors || 0;
+  if (!findings.length && !checked) { strip.hidden = true; strip.innerHTML = ""; return; }
+  strip.hidden = false;
+  const head = findings.length
+    ? `Continuity · ${findings.length} finding${findings.length === 1 ? "" : "s"} across ${checked} checked beat${checked === 1 ? "" : "s"}${errors ? ` · ${errors} could not be judged` : ""}`
+    : `Continuity · ${checked} beat${checked === 1 ? "" : "s"} checked, nothing contradicts${errors ? ` · ${errors} could not be judged` : ""}`;
+  strip.innerHTML = `<div class="cont-head">${head}</div>`
+    + findings.map((finding) => findingHtml(finding, true)).join("");
+  wireFindingLinks(strip);
+}
+
+async function refreshContinuity() {
+  const before = JSON.stringify(cockpit.continuity);
+  try {
+    const data = await api(`/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/continuity`);
+    cockpit.continuity = data;
+  } catch (err) {
+    cockpit.continuity = { findings: [], by_beat: {}, checked: 0 };
+  }
+  paintContinuity();
+  paintFindingsStrip();
+  if (JSON.stringify(cockpit.continuity) !== before) renderBeatPane();
 }
 
 function renderTakes(entry) {
@@ -479,12 +583,13 @@ async function refreshWorker() {
   }
 }
 
-async function queueJob(kind, targets) {
+async function queueJob(kind, targets, params) {
   const list = targets || Array.from(cockpit.selection)
     .map((index) => targetOf(cockpit.flat[index]));
   const form = new FormData();
   form.append("kind", kind);
   form.append("targets", list.join(","));
+  if (params) form.append("params", JSON.stringify(params));
   try {
     await api(`/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/jobs`,
       { method: "POST", body: form });
@@ -499,6 +604,7 @@ function startPolling() {
   cockpit.timer = setInterval(async () => {
     if ($("#cockpit").hidden) { clearInterval(cockpit.timer); cockpit.timer = null; return; }
     const active = cockpit.jobs.some((job) => job.state === "queued" || job.state === "running");
+    await refreshContinuity();
     if (active) { await refreshJobs(); await refreshWorker(); }
   }, 3000);
 }

@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 from . import comfy as comfy_service
-from . import jobs, lane as lane_service, proc, store, takes, workspace
+from . import (continuity as continuity_mod, jobs, lane as lane_service, proc,
+               store, takes, workspace)
 from .pipeline import a14b, director as director_mod, ti2v
 from .pipeline.segcut import plan as plan_beats
 
@@ -384,12 +385,158 @@ def assemble(project_dir: Path, job: dict, cfg) -> str:
     return f"assembled {out.name}"
 
 
+def continuity(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
+    """Extract facts, then judge this part's beats against everything before them.
+
+    Runs on the CPU plus the Qwen lane; no Comfy, no GPU context, no render. Facts
+    for every attached part up to the target are re-extracted first, so a chapter
+    checked for the first time still has the whole book behind it.
+    """
+    folder = _workspace(project_dir, job.get("part") or "")
+    project = _load(project_dir)
+    part_id = str(job.get("part") or "")
+    part = next((p for p in project.data.get("parts") or [] if p["id"] == part_id), None)
+    if part is None:
+        raise ExecutorUnavailable(f"no such part in this project: {part_id}")
+    params = job.get("params") or {}
+    chapter = str(part["chapter"])
+    shots = _shots(folder)
+    look = project.data.get("look") or {}
+    subject = str(params.get("subject") or look.get("subject") or "").strip()
+    characters = [subject] if subject else []
+
+    parts = project.data.get("parts") or []
+    order = continuity_mod.order_key(parts)
+    if part_id not in order:
+        raise ExecutorUnavailable(f"part {part_id} is not in the project's part plan")
+    limit = _clamp(params.get("retrieve"), continuity_mod.DEFAULT_RETRIEVAL, 3, 20)
+
+    # Facts first, for every attached part at or before this one.
+    for candidate in parts:
+        candidate_id = str(candidate.get("id") or "")
+        if candidate_id not in order or order[candidate_id] > order[part_id]:
+            continue
+        candidate_folder = workspace.workspace_for(project, candidate_id)
+        if candidate_folder is None or not (candidate_folder / "shots.json").exists():
+            continue
+        facts = continuity_mod.extract(
+            _shots(candidate_folder), chapter=str(candidate["chapter"]),
+            part=candidate_id, characters=characters)
+        continuity_mod.replace_part_facts(
+            project_dir, chapter=str(candidate["chapter"]), part=candidate_id,
+            facts=facts, workspace=str(candidate_folder))
+
+    all_facts = continuity_mod.all_facts(project_dir)
+    only = _continuity_shots(job["targets"])
+
+    log = jobs.log_path(project_dir, job)
+    lane = lane or lane_service.client(cfg, log)
+    try:
+        lane.ensure()
+    except lane_service.LaneError as exc:
+        raise ExecutorUnavailable(
+            "the storyboard lane on 8091 is not available, so no beat can be judged. "
+            "Check llama_server and lane_model in config (docs/models.md) and that "
+            f"nothing else holds the port: {exc}"
+        ) from exc
+
+    continuity_mod.ensure_part(project_dir, part_id, chapter=chapter,
+                               workspace=str(folder))
+    force = bool(params.get("force"))
+    checked = skipped = errors = found = 0
+    first_error = ""
+    beats = continuity_mod.part_report(project_dir, part_id).get("beats") or {}
+
+    for shot in sorted(shots, key=lambda s: int(s.get("i", 0))):
+        shot_i = int(shot["i"])
+        if only is not None and shot_i not in only:
+            continue
+        for k in range(len(shot.get("beats") or [])):
+            text = _beat_text(shot, k)
+            if not str(text).strip():
+                continue
+            target = f"{shot_i:02d}_{k}"
+            _abort_if_cancelled(project_dir, job["id"])
+            existing = beats.get(target) or {}
+            # A beat the lane could not answer is retried; a judged one is kept.
+            if existing and existing.get("state") != "error" and not force:
+                skipped += 1
+                continue
+            position = (order[part_id][0], order[part_id][1], shot_i, k)
+            retrieved = continuity_mod.retrieve(text, all_facts, position=position,
+                                                order=order, limit=limit)
+            if not retrieved:
+                continuity_mod.record_beat(project_dir, part_id, target, [])
+                checked += 1
+                continue
+            prior = [fact for _score, fact in retrieved]
+            try:
+                parsed = continuity_mod.judge(text, prior, lane)
+            except lane_service.LaneError as exc:
+                if not first_error:
+                    first_error = f"{target}: {exc}"
+                errors += 1
+                continuity_mod.record_beat(project_dir, part_id, target, [],
+                                           error=str(exc))
+                continue
+            made = continuity_mod.make_findings(parsed, chapter=chapter, part=part_id,
+                                                shot=shot_i, beat=k, target=target)
+            continuity_mod.record_beat(project_dir, part_id, target, made)
+            checked += 1
+            found += len(made)
+
+    if errors and not checked:
+        raise ExecutorUnavailable(
+            f"the storyboard lane answered none of the {errors} beat(s) it was asked "
+            f"about; first failure: {first_error}")
+
+    detail = f"continuity: {found} finding(s) across {checked} beat(s)"
+    if skipped:
+        detail += f", {skipped} already checked"
+    if errors:
+        detail += f", {errors} beat(s) the lane did not answer"
+    return detail
+
+
+def _clamp(value, fallback: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _continuity_shots(targets: list[str]) -> set[int] | None:
+    """None means every shot; otherwise the shot numbers named by the job."""
+    cleaned = [str(t) for t in targets if str(t).strip()]
+    if not cleaned or any(t.lower() == "all" for t in cleaned):
+        return None
+    shots = set()
+    for target in cleaned:
+        head = target.split("_")[0]
+        try:
+            shots.add(int(head))
+        except ValueError as exc:
+            raise ExecutorUnavailable(
+                f"a continuity job targets shots or 'all', not {target!r}") from exc
+    return shots
+
+
+def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
+    try:
+        state = jobs.load(project_dir, job_id).get("state")
+    except (FileNotFoundError, OSError, ValueError):
+        return
+    if state == "cancelled":
+        raise jobs.Cancelled(f"job {job_id} was cancelled; stopping between beats")
+
+
 EXECUTORS = {
     "keyframes": keyframes,
     "motion": motion,
     "voice": voice,
     "assemble": assemble,
     "director": director,
+    "continuity": continuity,
 }
 
 

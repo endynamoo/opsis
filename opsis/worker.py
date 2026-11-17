@@ -91,18 +91,30 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
     _append(log, f"=== {job['kind']} {job['id']} targets={','.join(job['targets'])} "
                  f"params={json.dumps(job.get('params') or {})}")
 
+    state, detail = "done", ""
     try:
-        detail = executor(project_dir, job, cfg) or "ok"
-        finished = jobs.finish(project_dir, job, "done", str(detail)[:log_tail])
-        _append(log, f"=== done: {detail}")
+        detail = str(executor(project_dir, job, cfg) or "ok")[:log_tail]
+        state = "done"
     except Exception as exc:  # noqa: BLE001 - a job must fail loudly, not kill the worker
         trace = traceback.format_exc()
         _append(log, trace)
-        detail = f"{type(exc).__name__}: {exc}"
-        finished = jobs.finish(project_dir, job, "failed", detail[:log_tail])
-        _append(log, f"=== failed: {detail}")
+        detail = f"{type(exc).__name__}: {exc}"[:log_tail]
+        state = "failed"
     finally:
         jobs.release_claim(project_dir, job["id"])
+
+    # A cancel can land while the job runs. It wins: overwriting it with done or
+    # failed would tell the person who cancelled that the work still happened.
+    try:
+        current = jobs.load(project_dir, job["id"])
+    except (OSError, ValueError):
+        current = {}
+    if current.get("state") == "cancelled":
+        _append(log, "=== cancelled while running; the job record stays cancelled")
+        finished = current
+    else:
+        _append(log, f"=== {state}: {detail}")
+        finished = jobs.finish(project_dir, job, state, detail)
 
     _write_heartbeat(cfg.data_dir, {
         "pid": os.getpid(),
