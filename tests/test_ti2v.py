@@ -27,9 +27,22 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(sampler["latent_image"], ["8", 2])
 
     def test_text_encoder_is_loaded_for_wan(self):
-        clip = self.graph["3"]["inputs"]
-        self.assertEqual(clip["type"], "wan")
-        self.assertIn("umt5", clip["clip_name"])
+        clip = self.graph["3"]
+        self.assertEqual(clip["inputs"]["type"], "wan")
+        self.assertIn("umt5", clip["inputs"]["clip_name"])
+
+    def test_the_text_encoder_is_a_quantised_gguf_by_default(self):
+        """The fp8 safetensors is 6.27 GB resident; the Q4 GGUF is 3.4 GB."""
+        clip = self.graph["3"]
+        self.assertEqual(clip["class_type"], "CLIPLoaderGGUF")
+        self.assertTrue(clip["inputs"]["clip_name"].endswith(".gguf"))
+
+    def test_a_safetensors_encoder_can_be_asked_for(self):
+        config = ti2v.Ti2vConfig(
+            text_encoder="umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+            text_loader="CLIPLoader")
+        graph = ti2v.build(config, image="i.png", prompt="p", seed=1, prefix="x")
+        self.assertEqual(graph["3"]["class_type"], "CLIPLoader")
 
     def test_sampler_defaults_are_the_5b_ones(self):
         sampler = self.graph["9"]["inputs"]
@@ -58,7 +71,7 @@ class GraphTest(unittest.TestCase):
 
     def test_required_nodes_name_what_must_be_installed(self):
         nodes = ti2v.required_nodes()
-        for expected in ("UnetLoaderGGUF", "WanImageToVideo", "CLIPLoader",
+        for expected in ("UnetLoaderGGUF", "CLIPLoaderGGUF", "WanImageToVideo",
                          "VHS_VideoCombine"):
             self.assertIn(expected, nodes)
 
