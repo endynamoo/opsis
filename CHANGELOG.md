@@ -28,6 +28,12 @@ when that copy is stale.
   style live on the project and are used by keyframes, motion and the Director; the
   panel says so where you type.
 
+### Removed
+
+- Wan 2.2 TI2V-5B is **not** the default and is not recommended: measured at 62 s per
+  step against ~15 s for A14B at the same size on this card, and 9.8 GB peak against
+  7.1. The code path stays for a card where its kernels are faster.
+
 ### Changed
 
 - The motion prompt is composed so the action belongs to the character rather than to the scene.

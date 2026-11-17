@@ -96,10 +96,34 @@ Two lessons with numbers behind them:
 - **Quant is the lever that works.** Q3_K_M at 49 frames peaks at 7.14 GB — the same
   clip class as Q4 at 97 frames used 10.92 GB of a 15.92 GB card.
 
+## TI2V-5B, measured and rejected (2026-11-17)
+
+The 5B was fetched as a small-card option: one transformer, 3.20 GB at Q4_K_M,
+no high/low pair. It is *not* smaller or faster in practice on this box:
+
+| configuration | peak VRAM | time, one 49-frame beat |
+|---|---|---|
+| A14B Q3_K_M, 4 steps (kept) | 7.1 GB | 4.2 min |
+| 5B Q4, fp8 text encoder, 8 steps | 11.1 GB | >13 min, stopped |
+| 5B Q4, fp8 encoder, 20 steps | — | >15 min, stopped |
+| 5B Q4, **Q4 text encoder** (CLIPLoaderGGUF), 8 steps | 9.8 GB | **62 s/step** → ~14 min |
+
+Two reasons it loses here:
+
+- Comfy-core keeps the text encoder resident (6.27 GB fp8, or 3.40 GB as a Q4 GGUF);
+  Kijai's A14B wrapper offloads it. Quantising the encoder saved only ~1.3 GB of peak,
+  not the 2.9 GB the file size suggests — dequant buffers eat the difference.
+- **62 s per step** against roughly 15 s per step for A14B at the same size on this
+  ROCm build. The 5B has no 4-step distill LoRA published (LightX2V covers A14B only),
+  so it needs 8–20 steps where A14B needs 4.
+
+The code path stays: `opsis/pipeline/ti2v.py` is tested and a job can still ask for
+`model: ti2v5b`. The default remains A14B Q3_K_M. Revisit if a 5B distill appears or
+the driver's kernels improve.
+
 ## Sharing the card
 
 Budget on a 15.92 GB card with Rhapsode's `fluxgen --serve` beside us:
-
 | occupant | GB |
 |---|---|
 | Opsis motion, Q3_K_M, 49–81 f, swap 20 | 7.1 |
