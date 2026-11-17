@@ -41,6 +41,17 @@ class PromptTest(unittest.TestCase):
         self.assertIn("lone body part", prompt)
         self.assertIn("first beat must name him", prompt)
 
+    def test_system_prompt_pins_the_palette_and_the_face(self):
+        prompt = director.system_prompt("Faraday")
+        self.assertIn("Stay inside the palette", prompt)
+        self.assertIn("see his face", prompt)
+
+    def test_more_than_one_beat_turned_away_is_flagged(self):
+        beats = ["Faraday works at the bench.", "He turns his back to the viewer.",
+                 "From behind, he reaches for the coil."]
+        problems = director.vet(beats, "Faraday")
+        self.assertTrue(any("only one beat may turn him away" in p for p in problems))
+
     def test_user_prompt_carries_scene_style_and_narration(self):
         text = director.user_prompt(_shot(), "Faraday", "1940s cel")
         self.assertIn("Faraday at the bench", text)
