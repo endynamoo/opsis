@@ -20,6 +20,10 @@ when that copy is stale.
   model rewrites them so each beat names the character and the action is his — no more
   camera directions on a lone body part. The previous `shots.json` is archived first, a
   shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **Keyframes on a 2.4 GB quantised model.** The keyframe pass now loads the klein q4
+  GGUF (2.43 GB on disk, ~5 GB peak, ~8 s per frame at 832x464 on four steps)
+  instead of the 14.9 GB bf16 weights that hung this machine; --gguf picks the
+  route and the job record says which one ran.
 - **A second motion model: Wan 2.2 TI2V-5B.** One transformer instead of a
   high/low pair, loaded from a 3.2 GB GGUF through Comfy's own nodes; a job asks
   for it with model: ti2v5b. The graph checks the node classes it needs before

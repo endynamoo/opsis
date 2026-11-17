@@ -128,18 +128,22 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
 - **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local model rewrites them so each beat names the character and the action is his — no more camera directions on a lone body part. The previous `shots.json` is archived first, a shot it cannot fix keeps the beats it had, and the job says which shots it refused.
+- **Keyframes on a 2.4 GB quantised model.** The keyframe pass now loads the klein q4 GGUF (2.43 GB on disk, ~5 GB peak, ~8 s per frame at 832x464 on four steps) instead of the 14.9 GB bf16 weights that hung this machine; --gguf picks the route and the job record says which one ran.
 - **A second motion model: Wan 2.2 TI2V-5B.** One transformer instead of a high/low pair, loaded from a 3.2 GB GGUF through Comfy's own nodes; a job asks for it with model: ti2v5b. The graph checks the node classes it needs before submitting, so a missing custom node reads as a sentence.
 - **The look is editable in the app.** Who is in the film, the identity paragraph and the style live on the project and are used by keyframes, motion and the Director; the panel says so where you type.
 
-**Removed**
-
-- Wan 2.2 TI2V-5B is **not** the default and is not recommended: measured at 62 s per step against ~15 s for A14B at the same size on this card, and 9.8 GB peak against 7.1. The code path stays for a card where its kernels are faster.
+### 0.1.1 - 2026-11-17
 
 **Changed**
 
-- The motion prompt is composed so the action belongs to the character rather than to the scene.
-- The Director keeps the beats inside the film's palette and keeps his face visible.
+- Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 18 more entries in [CHANGELOG.md](CHANGELOG.md).*
+### 0.1.0 - 2026-11-17
+
+**Added**
+
+- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
+
+*...and 19 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

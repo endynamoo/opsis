@@ -24,6 +24,7 @@ DEFAULT_PATHS = {
         r"C:\Users\corte\AppData\Local\Temp\opencode\chatterbox-spike\.venv\Scripts\python.exe"
     ),
     "llama_server": r"C:\Apps\Llama Fork\llama-server.exe",
+    "klein_gguf": r"C:\Apps\FaradayFilm\models\klein\flux-2-klein-4b-Q4_K_M.gguf",
     "lane_model": (
         r"C:\Users\corte\.cache\huggingface\hub\models--lmstudio-community--Qwen3-4B-"
         r"Instruct-2507-GGUF\snapshots\4edb920b6f14e3b9284d4502a6485103d72cde05"

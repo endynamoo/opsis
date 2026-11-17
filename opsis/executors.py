@@ -73,6 +73,30 @@ def _run_pipeline(cfg, key: str, what: str, args: list[str], log: Path) -> None:
     proc.run([python, "-u", "-m", *args], cwd=REPO, log_path=log)
 
 
+def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
+                   cfg) -> list[str]:
+    """The command line for one keyframe job, including the GGUF route when configured."""
+    args = ["opsis.pipeline.keyframes", str(folder / "shots.json"), str(folder / "frames")]
+    if look.get("image"):
+        args += ["--portrait", str(look["image"])]
+    if look.get("identity"):
+        args += ["--identity", str(look["identity"])]
+    if look.get("style"):
+        args += ["--style", str(look["style"])]
+    if shots:
+        args += ["--only", ",".join(str(n) for n in shots)]
+    gguf = params.get("gguf") or (cfg.paths.get("klein_gguf")
+                                  if Path(cfg.paths.get("klein_gguf") or "").exists()
+                                  else None)
+    if gguf:
+        args += ["--gguf", str(gguf)]
+    for name in ("seeds", "steps", "width", "height"):
+        if params.get(name) is not None:
+            args += [f"--{name}", str(params[name])]
+    args += ["--force"]          # a regeneration job wants a new frame, not a skip
+    return args
+
+
 # ------------------------------------------------------------- executors
 
 def keyframes(project_dir: Path, job: dict, cfg) -> str:
@@ -83,23 +107,11 @@ def keyframes(project_dir: Path, job: dict, cfg) -> str:
     shots = _shots_from_targets(folder, job["targets"])
     params = job.get("params") or {}
 
-    args = ["opsis.pipeline.keyframes", str(folder / "shots.json"), str(folder / "frames")]
-    if look.get("image"):
-        args += ["--portrait", str(look["image"])]
-    if look.get("identity"):
-        args += ["--identity", str(look["identity"])]
-    if look.get("style"):
-        args += ["--style", str(look["style"])]
-    if shots:
-        args += ["--only", ",".join(str(n) for n in shots)]
-    for name in ("seeds", "steps", "width", "height"):
-        if params.get(name) is not None:
-            args += [f"--{name}", str(params[name])]
-    args += ["--force"]          # a regeneration job wants a new frame, not a skip
-
+    args = _keyframe_args(folder, look, shots, params, cfg)
     _run_pipeline(cfg, "klein_python", "keyframes", args,
                   jobs.log_path(project_dir, job))
-    return f"keyframes: {len(shots) or 'all'} shot(s)"
+    route = "q4 GGUF" if "--gguf" in args else "bf16"
+    return f"keyframes: {len(shots) or 'all'} shot(s), {route}"
 
 
 def voice(project_dir: Path, job: dict, cfg) -> str:

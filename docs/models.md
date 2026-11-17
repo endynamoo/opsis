@@ -16,7 +16,7 @@ for files actually present).
 | 4-step distill LoRA (high + low) | `…Seko-V1__{high,low}_noise_model.safetensors` | 1.14 GB each | `lightx2v/Wan2.2-Lightning` | **Apache-2.0** |
 | text encoder | `umt5-xxl-enc-fp8_e4m3fn.safetensors` | 6.27 GB | `Kijai/WanVideo_comfy` | **not declared** (upstream umt5-xxl is Apache-2.0) |
 | VAE (A14B path) | `Wan2_1_VAE_bf16.safetensors` | 0.24 GB | `Kijai/WanVideo_comfy` | **not declared** (upstream is Apache-2.0) |
-| keyframes | `FLUX.2-klein-4B` (bf16 and GGUF q4) | 8 / 2.4 GB | `black-forest-labs/FLUX.2-klein-4B` | **Apache-2.0** |
+| keyframes | `FLUX.2-klein-4B` bf16 (14.9 GB resident) or the q4 GGUF (2.43 GB, ~5 GB peak) | 8 / 2.4 GB | `black-forest-labs/FLUX.2-klein-4B`, `unsloth/FLUX.2-klein-4B-GGUF` | **Apache-2.0** |
 | storyboard lane | Qwen3-4B-Instruct GGUF | 2.5 GB | `lmstudio-community/Qwen3-4B-Instruct-2507-GGUF` | **Apache-2.0** |
 | narration | Chatterbox-Turbo | — | local spike venv | see `docs/licenses.md` |
 
