@@ -1,0 +1,51 @@
+# Changelog
+
+Notable changes to Opsis, newest first. Versions follow the git tags
+(`v0.1.1`); `known-good-*` tags are checkpoints of the `stable` branch and do not
+get a heading here.
+
+The format follows Keep a Changelog. Add an entry under `## [Unreleased]` in the
+same commit as the change, then run `python tools/changelog_render.py` to refresh
+the copy at the bottom of [README.md](README.md) — `tests/test_changelog.py` fails
+when that copy is stale.
+
+## [Unreleased]
+
+### Changed
+
+- The motion prompt is composed so the action belongs to the character rather than to the scene.
+- Motion defaults to the Q3_K_M quant, the one the render path was proven on.
+
+### Fixed
+
+- Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
+
+### Tests
+
+- Motion tests run against their own fake Comfy checkout; the test client moved to httpx2.
+
+## [0.1.1] - 2026-11-17
+
+### Changed
+
+- Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
+
+## [0.1.0] - 2026-11-17
+
+### Added
+
+- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
+- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
+- Project store, config and health endpoints, and the subprocess guard.
+- Workspace adoption, a read-only timeline, and the cockpit UI with its details pane.
+- Take store: `takes.json` honoured by assemble, with the take sheet in the pane.
+- Job model and a worker outside the app, region jobs from the timeline, worker liveness in the cockpit.
+- M4 renderers: parameterised A14B graph, Comfy lifecycle, keyframe and narration scripts, and a motion executor that registers takes.
+- Model stack, quant ladder, machine sizing and licence provenance in the docs.
+- Branch ladder (`main`, `testing`, `stable`) with known-good tags and CI on all three.
+- Issue templates, CONTRIBUTING, agent rules and dependabot.
+
+### Fixed
+
+- Job writes are serialised and the atomic replace is retried — concurrent claims hit WinError 5 on Windows.
+- Ingest keeps a short text layer when no OCR backend exists.

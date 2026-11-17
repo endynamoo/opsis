@@ -61,6 +61,19 @@ Full detail: `docs/CONCURRENCY.md`.
 - Small, atomic commits in Conventional Commits form (`feat(scope): …`, `fix(scope): …`).
 - Do not reformat or "tidy" files outside the task. Unrelated churn makes review impossible.
 
+## Changelog
+
+- `CHANGELOG.md` is a running history, not a release artefact. Add an entry under
+  `## [Unreleased]` in the same commit as the change (Added / Changed / Fixed / Removed /
+  Security), in language a user would recognise.
+- When a version is cut or tagged, move those entries under `## [<version>] - YYYY-MM-DD`.
+- Run `python tools/changelog_render.py` after editing it. It mirrors a truncated copy of the
+  newest entries into the `## Changelog` block at the bottom of `README.md`; `tests/test_changelog.py`
+  fails when that copy is stale.
+- A GitHub release carries the **detailed** section, never the truncated one:
+  `python tools/changelog_render.py --release 0.1.1 > notes.md` then
+  `gh release create v0.1.1 --notes-file notes.md`.
+
 ## When in doubt
 
 Ask, or stop and report the ambiguity. A blocked task is cheap; an unreviewable 900-line
