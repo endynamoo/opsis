@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# build artifacts (installer, zips) belong in GitHub Releases, not commits
+build/
+dist/
+*.spec.bak
+
+# runtime
+*.log
+projects/
+*.mp4
+*.wav
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db

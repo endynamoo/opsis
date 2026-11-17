@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BookToMovie Studio — timeline shapes</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#12151b; --panel2:#151922; --line:#232833; --line2:#2c333f;
+    --ink:#e7e9ee; --dim:#8b93a1; --dim2:#6b7482;
+    --acc:#8fb7ff; --warm:#ffb86b; --bad:#ff6b6b; --ok:#6fe3a4; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:13px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+  .wrap{max-width:1260px;margin:0 auto;padding:26px 22px 70px}
+  h1{font-size:19px;margin:0 0 4px;font-weight:650}
+  .sub{color:var(--dim);margin:0 0 20px;font-size:12.5px}
+  .sub b{color:#c9d1dc;font-weight:600}
+
+  .opt{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0 0 22px;
+       background:var(--panel);transition:border-color .12s}
+  .opt.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+  .head{display:flex;gap:10px;align-items:baseline;padding:11px 14px;
+        background:var(--panel2);border-bottom:1px solid var(--line);cursor:pointer}
+  .tag{font-weight:700;color:#0b0d11;background:var(--acc);border-radius:4px;
+       padding:1px 7px;font-size:11px;letter-spacing:.02em}
+  .head h3{margin:0;font-size:13.5px;font-weight:600}
+  .head .why{color:var(--dim);font-size:12px;margin-left:auto;text-align:right}
+  .screen{display:flex;background:#0c0f14;min-height:290px}
+
+  /* generic chrome */
+  .bin{width:186px;border-right:1px solid var(--line);padding:8px 0;flex:none}
+  .bin .lab,.insp .lab{font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+       color:var(--dim2);padding:0 10px 6px}
+  .bin .row{display:flex;gap:6px;align-items:center;padding:3px 10px;font-size:11.5px;color:#b9c1cd}
+  .bin .row.on{background:#1b2029;color:#fff}
+  .sw{width:16px;height:10px;border-radius:2px;background:#2f3745;flex:none}
+  .sw.m{background:linear-gradient(135deg,#3d4a63,#6d5b3c)}
+  .sw.a{background:linear-gradient(135deg,#2c4a52,#3f7a86)}
+
+  .center{flex:1;min-width:0;display:flex;flex-direction:column}
+  .player{height:96px;margin:8px 10px 6px;border-radius:6px;border:1px solid var(--line);
+       background:radial-gradient(120% 140% at 30% 20%,#3a342a 0%,#20242c 45%,#0e1116 100%);
+       position:relative;overflow:hidden}
+  .player .fig{position:absolute;left:34%;top:26%;width:34px;height:52px;border-radius:8px 8px 4px 4px;
+       background:linear-gradient(180deg,#6b5c46,#2e2a24);opacity:.85}
+  .player .glow{position:absolute;right:22%;top:34%;width:26px;height:26px;border-radius:50%;
+       background:radial-gradient(circle,#ffd9a0,#b07a2e 60%,transparent 70%);filter:blur(.5px)}
+  .player .tc{position:absolute;right:8px;bottom:6px;font:11px/1 ui-monospace,Consolas,monospace;
+       color:#cfd7e3;background:#0008;padding:3px 6px;border-radius:4px}
+  .player .cap{position:absolute;left:8px;bottom:6px;font-size:11px;color:#dbe3ef;
+       background:#0009;padding:3px 7px;border-radius:4px;max-width:70%}
+
+  .insp{width:196px;border-left:1px solid var(--line);padding:8px 0;flex:none}
+  .insp .kv{display:flex;gap:6px;font-size:11.5px;padding:2px 10px;color:#aab3c0}
+  .insp .kv b{color:#e7e9ee;font-weight:600;margin-left:auto}
+  .insp .hint{margin:8px 10px 0;padding:6px 7px;border:1px dashed var(--line2);border-radius:5px;
+       color:var(--dim);font-size:11px;line-height:1.35}
+
+  /* timeline */
+  .tl{position:relative;margin:0 10px 10px;border:1px solid var(--line);border-radius:6px;
+      background:#0a0d12;overflow:hidden}
+  .ruler{height:17px;border-bottom:1px solid var(--line);position:relative;
+      font:10px/17px ui-monospace,Consolas,monospace;color:var(--dim2)}
+  .ruler span{position:absolute;top:0;padding-left:3px}
+  .lane{position:relative;height:38px;border-bottom:1px solid #141922;display:flex}
+  .lane:last-child{border-bottom:0}
+  .lane.audio{height:26px;align-items:center;background:
+      repeating-linear-gradient(90deg,#1d3a40 0 2px,#0d1418 2px 5px) 0 50%/100% 60% no-repeat}
+  .lane.text{height:24px;background:#0b1017}
+  .blk{position:relative;height:100%;border-right:1px solid #0a0d12;overflow:hidden;
+      background:linear-gradient(180deg,#374255,#232a36);display:flex;align-items:flex-end}
+  .blk .th{position:absolute;inset:0;background:
+      radial-gradient(60% 80% at 40% 30%,#5a4b38,#2a2f39 65%,#1b2029);opacity:.95}
+  .blk .nm{position:relative;font-size:9.5px;color:#e8edf6;padding:2px 4px;
+      background:#00000070;width:100%;white-space:nowrap;overflow:hidden}
+  .blk.have .th{filter:saturate(.9)}
+  .blk.miss{background:repeating-linear-gradient(45deg,#2a2118 0 6px,#1a1612 6px 12px)}
+  .blk.miss .th{display:none}
+  .blk.miss .nm{color:var(--warm)}
+  .seg-txt{flex:none;border-right:1px solid #131922;padding:3px 6px;font-size:10.5px;
+      color:#96a1b1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .playhead{position:absolute;top:0;bottom:0;width:1px;background:#ff5d5d;z-index:6}
+  .playhead:after{content:"";position:absolute;top:0;left:-3px;border:3px solid transparent;
+      border-top-color:#ff5d5d}
+  .mark{position:absolute;top:0;bottom:0;background:#ffb86b1f;border-left:2px solid var(--warm);
+      border-right:2px solid var(--warm);z-index:4}
+  .mark .grip{position:absolute;top:0;bottom:0;width:5px;background:var(--warm);opacity:.9}
+  .mark .grip.l{left:-2px}.mark .grip.r{right:-2px}
+  .ctxbar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#1a1f28;
+      border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .ctxbar .sel{font:11px/1 ui-monospace,Consolas,monospace;color:#ffd7a3;
+      background:#2a2118;border:1px solid #4a3a24;border-radius:4px;padding:4px 6px}
+  .chip{font-size:11px;padding:4px 8px;border-radius:5px;border:1px solid var(--line2);
+      background:#1e242e;color:#c8d1dd}
+  .chip.go{border-color:#3f6ea8;background:#1d3350;color:#cfe2ff}
+  .chip.fx{border-color:#5a4a86;background:#241f3a;color:#dcd2ff}
+  .chip .k{color:var(--dim2);margin-left:5px;font-size:10px}
+
+  /* storyboard variant */
+  .board{display:flex;gap:8px;padding:12px;overflow:hidden}
+  .shot{flex:none;width:150px;border:1px solid var(--line);border-radius:7px;overflow:hidden;
+      background:#101419}
+  .shot.on{border-color:#ffb86b}
+  .shot .ttl{display:flex;justify-content:space-between;align-items:center;
+      padding:4px 7px;font-size:10.5px;color:#9aa4b2;border-bottom:1px solid var(--line)}
+  .shot .ttl b{color:#e7e9ee;font-weight:600}
+  .beat{padding:5px 7px;border-bottom:1px solid #171c24}
+  .beat:last-child{border-bottom:0}
+  .beat .row{display:flex;align-items:center;gap:5px}
+  .beat .bar{height:6px;border-radius:3px;background:#2b3340;position:relative;flex:1;overflow:hidden}
+  .beat .bar i{position:absolute;left:0;top:0;bottom:0;background:#5b7ba8}
+  .beat .bar u{position:absolute;top:0;bottom:0;background:#ff6b6b66}
+  .beat .d{font:10px/1 ui-monospace,Consolas,monospace;color:#8b93a1}
+  .beat.gap{background:#1b1712}
+  .beat.gap .d{color:#ffb86b}
+  .beat .stretch{font-size:9.5px;color:#ff9f9f}
+  .bbar{display:flex;gap:8px;align-items:center;padding:7px 12px;border-top:1px solid var(--line);
+      background:#12161d;font-size:11.5px;color:#aab3c0;flex-wrap:wrap}
+
+  /* text-first variant */
+  .script{width:44%;border-right:1px solid var(--line);padding:10px 12px;overflow:hidden}
+  .p{margin:0 0 8px;font-size:11.5px;line-height:1.5;color:#b9c2cf;padding:5px 7px;border-radius:5px}
+  .p.on{background:#1c222c;color:#e7e9ee;box-shadow:0 0 0 1px #2f3948 inset}
+  .p .num{color:var(--dim2);font:10px/1 ui-monospace,Consolas,monospace;margin-right:5px}
+  .p .tagx{display:inline-block;margin-top:4px;font-size:9.5px;padding:1px 5px;border-radius:3px;
+      background:#2a2118;color:#ffb86b;border:1px solid #4a3a24}
+  .right{flex:1;min-width:0;display:flex;flex-direction:column}
+  .note{font-size:10.5px;color:var(--dim2);padding:0 12px 8px;line-height:1.4}
+  .foot{color:var(--dim2);font-size:11.5px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Which timeline shape fits how you work?</h1>
+  <p class="sub">Same real data — <b>Faraday Ch.1, shots 1–7</b> — three different spines. In all three:
+     marking a region turns it into a job you can inspect and re-run. Note <b>shot 5</b>: one 31.1 s beat
+     with only a 6.1 s clip, so assemble is stretching it ×5.</p>
+
+  <!-- A -->
+  <div class="opt" data-opt="a" onclick="pick(this)">
+    <div class="head"><span class="tag">A</span><h3>NLE tracks — video, voice and text lanes on one ruler</h3>
+      <span class="why">Kdenlive/Shotcut mental model: precise, effect rack per clip</span></div>
+    <div class="screen">
+      <div class="bin">
+        <div class="lab">Project</div>
+        <div class="row on"><span class="sw m"></span>Faraday · Ch.1</div>
+        <div class="row"><span class="sw m"></span>motion/ 55 clips</div>
+        <div class="row"><span class="sw a"></span>audio/ 22 takes</div>
+        <div class="row"><span class="sw"></span>frames/ 61 stills</div>
+        <div class="lab" style="margin-top:10px">Takes</div>
+        <div class="row"><span class="sw m"></span>s05_b0 take1</div>
+        <div class="row"><span class="sw m"></span>s05_b0 take0</div>
+      </div>
+      <div class="center">
+        <div class="player">
+          <div class="fig"></div><div class="glow"></div>
+          <div class="cap">“Further: Whether Ampère’s beautiful theory…”</div>
+          <div class="tc">01:04.7 / 04:12.3</div>
+        </div>
+        <div class="ctxbar">
+          <span class="sel">00:48.2 → 01:19.3 · 31.1s</span>
+          <span class="chip go">Regenerate<span class="k">R</span></span>
+          <span class="chip">Keyframes</span><span class="chip">Motion</span><span class="chip">Voice</span>
+          <span class="chip fx">+ Effect</span>
+          <span class="chip">Split at playhead</span>
+        </div>
+        <div class="tl">
+          <div class="ruler"><span style="left:0">00:48</span><span style="left:150px">01:03</span>
+            <span style="left:300px">01:18</span><span style="left:450px">01:33</span>
+            <span style="left:600px">01:48</span></div>
+          <div class="lane">
+            <div class="blk have" style="width:72px"><div class="th"></div><div class="nm">s3b0 7.2w</div></div>
+            <div class="blk have" style="width:48px"><div class="th"></div><div class="nm">s3b1</div></div>
+            <div class="blk have" style="width:75px"><div class="th"></div><div class="nm">s3b2 7.5w</div></div>
+            <div class="blk have" style="width:58px"><div class="th"></div><div class="nm">s4b0</div></div>
+            <div class="blk have" style="width:32px"><div class="th"></div><div class="nm">b1</div></div>
+            <div class="blk have" style="width:155px"><div class="th"></div><div class="nm">s4b2 15.5w · clip 6.1</div></div>
+            <div class="blk miss" style="width:311px"><div class="nm">s5_b0 · 31.1s beat · no clip yet</div></div>
+          </div>
+          <div class="lane audio"></div>
+          <div class="lane text">
+            <div class="seg-txt" style="width:253px">Certain effects of the induction of currents…</div>
+            <div class="seg-txt" style="width:245px">Still it appeared unlikely that these could be all…</div>
+            <div class="seg-txt" style="width:311px">Further: Whether Ampère’s beautiful theory…</div>
+          </div>
+          <div class="mark" style="left:498px;width:311px"><div class="grip l"></div><div class="grip r"></div></div>
+          <div class="playhead" style="left:560px"></div>
+        </div>
+      </div>
+      <div class="insp">
+        <div class="lab">Selected region</div>
+        <div class="kv">shot<b>5</b></div>
+        <div class="kv">beat<b>0 / 1</b></div>
+        <div class="kv">wants<b>31.1 s</b></div>
+        <div class="kv">clip<b style="color:#ff9f9f">none</b></div>
+        <div class="kv">camera<b>push-in</b></div>
+        <div class="kv">model<b>A14B fast</b></div>
+        <div class="hint">Re-running replaces <b>m05_0.mp4</b> and keeps the old one as take1 — nothing
+          downstream is lost until you re-assemble.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="opt" data-opt="b" onclick="pick(this)">
+    <div class="head"><span class="tag">B</span><h3>Shot board — beats as cards, no ruler</h3>
+      <span class="why">Fast at “this shot is weak, redo it”; weak at exact timing</span></div>
+    <div class="screen" style="flex-direction:column">
+      <div class="board">
+        <div class="shot"><div class="ttl"><b>01</b><span>26.2s · 2 beats</span></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:70%"></i></div></div>
+            <div class="stretch">wants 8.8 · ×1.4 slow</div></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:35%"></i><u style="left:35%;width:65%"></u></div></div>
+            <div class="stretch">wants 17.5 · ×2.9 ping-pong</div></div>
+        </div>
+        <div class="shot"><div class="ttl"><b>02</b><span>4.5s · 1 beat</span></div>
+          <div class="beat gap"><div class="row"><span class="d">—</span><div class="bar"></div></div>
+            <div class="stretch" style="color:#ffb86b">still only · push-in</div></div>
+        </div>
+        <div class="shot"><div class="ttl"><b>03</b><span>19.5s · 3 beats</span></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:85%"></i></div></div><div class="stretch">wants 7.2 · ×1.2</div></div>
+          <div class="beat"><div class="row"><span class="d">5.1</span><div class="bar"><i style="width:100%"></i></div></div><div class="stretch" style="color:#8fe3b0">fits</div></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:81%"></i></div></div><div class="stretch">wants 7.5 · ×1.2</div></div>
+        </div>
+        <div class="shot on"><div class="ttl"><b>05</b><span>31.1s · 1 beat</span></div>
+          <div class="beat gap"><div class="row"><span class="d">—</span><div class="bar"><u style="left:0;width:100%"></u></div></div>
+            <div class="stretch" style="color:#ffb86b">no clip · 31.1s beat</div></div>
+        </div>
+        <div class="shot"><div class="ttl"><b>06</b><span>14.7s · 1 beat</span></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:41%"></i><u style="left:41%;width:59%"></u></div></div>
+            <div class="stretch">wants 14.7 · ×2.4 ping-pong</div></div>
+        </div>
+        <div class="shot"><div class="ttl"><b>07</b><span>24.3s · 3 beats</span></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:46%"></i><u style="left:46%;width:54%"></u></div></div><div class="stretch">wants 13.1 · ×2.1</div></div>
+          <div class="beat"><div class="row"><span class="d">5.1</span><div class="bar"><i style="width:100%"></i></div></div><div class="stretch" style="color:#8fe3b0">fits</div></div>
+          <div class="beat"><div class="row"><span class="d">6.1</span><div class="bar"><i style="width:77%"></i></div></div><div class="stretch">wants 7.9 · ×1.3</div></div>
+        </div>
+      </div>
+      <div class="bbar">
+        <span style="color:#ffb86b">Selected: shot 05 b0 · 31.1 s</span>
+        <span class="chip go">Regenerate motion</span><span class="chip">Regenerate keyframe</span>
+        <span class="chip fx">+ Effect</span>
+        <span style="margin-left:auto;color:#6b7482">9 of 61 beats flagged short</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="opt" data-opt="c" onclick="pick(this)">
+    <div class="head"><span class="tag">C</span><h3>Script-first — the paragraph is the clip</h3>
+      <span class="why">Best for “rewrite this beat”, voice and picture marked together</span></div>
+    <div class="screen">
+      <div class="script">
+        <p class="p"><span class="num">§3</span>Certain effects of the induction of electrical currents have
+          already been observed…</p>
+        <p class="p"><span class="num">§4</span>Still it appeared unlikely that these could be all the effects
+          which induction is capable of producing.</p>
+        <p class="p on"><span class="num">§5</span>Further: Whether Ampère’s beautiful theory were adopted, or
+          any other, the expectation of obtaining electricity from magnetism…<br>
+          <span class="tagx">marked · regenerate motion + voice</span></p>
+        <p class="p"><span class="num">§6</span>These considerations, with their consequence, the hope of
+          obtaining electricity from magnetism…</p>
+      </div>
+      <div class="right">
+        <div class="player" style="height:120px;margin:10px 12px 8px">
+          <div class="fig"></div><div class="glow"></div>
+          <div class="cap">§5 · “Further: Whether Ampère’s beautiful theory…”</div>
+          <div class="tc">01:04.7 / 01:19.3</div>
+        </div>
+        <div class="tl" style="margin:0 12px">
+          <div class="ruler"><span style="left:0">§3</span><span style="left:120px">§4</span>
+            <span style="left:240px">§5</span><span style="left:420px">§6</span></div>
+          <div class="lane audio" style="height:34px"></div>
+          <div class="lane" style="height:22px">
+            <div class="blk have" style="width:240px"><div class="th"></div><div class="nm">§3–§4 · 3 clips</div></div>
+            <div class="blk miss" style="width:180px"><div class="nm">§5 · unmarked</div></div>
+            <div class="blk have" style="width:100px"><div class="th"></div><div class="nm">§6</div></div>
+          </div>
+          <div class="mark" style="left:240px;width:180px"><div class="grip l"></div><div class="grip r"></div></div>
+          <div class="playhead" style="left:262px"></div>
+        </div>
+        <div class="note">The mark lives on the paragraph. Re-running it regenerates the beat’s keyframe,
+          motion and narration as one job, then re-cuts only that shot.</div>
+        <div class="bbar" style="margin-top:auto">
+          <span class="chip go">Send §5 to job queue</span><span class="chip">Rewrite beat with lane</span>
+          <span class="chip fx">+ Effect</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="foot">Click a shape to mark it, then tell me in the terminal what is wrong or missing —
+     or mix parts of two.</p>
+</div>
+<script>
+document.querySelectorAll('.opt').forEach(function (o) {
+  if (o.getAttribute('data-opt') === 'c') o.classList.add('sel');
+});
+function pick(el) {
+  document.querySelectorAll('.opt').forEach(function (o) { o.classList.remove('sel'); });
+  el.classList.add('sel');
+}
+</script>
+</body>
+</html>
