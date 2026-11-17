@@ -50,6 +50,34 @@ def run(cmd, *, cwd=None, log_path=None, timeout=None, check=True, env=None):
     return r
 
 
+def spawn(cmd, *, cwd=None, log_path=None, env=None):
+    """Start a long-lived child (a server) and return at once.
+
+    `run()` waits for the command to finish, which is wrong for anything that
+    stays up: ComfyUI never exits, so waiting on it blocks the caller forever.
+    """
+    cmd = [str(c) for c in cmd]
+    handle = None
+    if log_path:
+        Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+        handle = open(log_path, "a", encoding="utf-8", errors="replace")
+        handle.write("\n=== " + " ".join(cmd) + " ===\n")
+        handle.flush()
+    try:
+        return subprocess.Popen(
+            cmd,
+            cwd=str(cwd) if cwd else None,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=handle or subprocess.DEVNULL,
+            stderr=subprocess.STDOUT if handle else subprocess.DEVNULL,
+            creationflags=FLAGS,
+        )
+    finally:
+        if handle:
+            handle.close()
+
+
 def which(exe: str) -> str | None:
     """Resolved path of an executable, or None. Never spawns anything."""
     return shutil.which(exe)

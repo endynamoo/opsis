@@ -254,10 +254,14 @@ def _commit_take(folder: Path, shot: int, beat: int, index: int,
 
 
 def _copy_into_comfy_input(frame: Path, name: str, cfg) -> None:
-    comfy_root = cfg.paths.get("comfy_root")
-    if not comfy_root:
-        raise ExecutorUnavailable("comfy_root is not configured")
-    target = Path(comfy_root) / "ComfyUI" / "input" / name
+    from . import comfy as comfy_service
+
+    client = comfy_service.client(cfg)
+    app_dir = client.app_dir
+    if app_dir is None:
+        raise ExecutorUnavailable(
+            f"ComfyUI's main.py is nowhere under {cfg.paths.get('comfy_root')}")
+    target = app_dir / "input" / name
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(frame, target)
 

@@ -50,6 +50,16 @@ class Comfy:
                                        _http_json(url, timeout, payload))
 
     # -- lifecycle -----------------------------------------------------
+    @property
+    def app_dir(self) -> Path | None:
+        """Where main.py lives: either <comfy_root>/main.py or <comfy_root>/ComfyUI/."""
+        if not self.comfy_root:
+            return None
+        for candidate in (self.comfy_root, self.comfy_root / "ComfyUI"):
+            if (candidate / "main.py").exists():
+                return candidate
+        return None
+
     def up(self) -> bool:
         try:
             self.get_json(f"{self.base_url}/system_stats", timeout=3.0)
@@ -60,14 +70,16 @@ class Comfy:
     def ensure(self, timeout: float = STARTUP_SECONDS) -> "Comfy":
         if self.up():
             return self
-        if not self.comfy_root or not (self.comfy_root / "main.py").exists():
+        app_dir = self.app_dir
+        if app_dir is None:
             raise ComfyError(
-                f"ComfyUI is not running and main.py is not at {self.comfy_root}")
+                f"ComfyUI is not running, and main.py is in neither "
+                f"{self.comfy_root} nor {self.comfy_root}\\ComfyUI")
         if not self.python or not Path(self.python).exists():
             raise ComfyError(f"ComfyUI's python is missing: {self.python}")
-        proc.run([str(self.python), "main.py", "--port", self.base_url.rsplit(":", 1)[-1],
-                  "--disable-dynamic-vram"],
-                 cwd=self.comfy_root, log_path=self.log_path, check=False)
+        proc.spawn([str(self.python), "main.py", "--port",
+                    self.base_url.rsplit(":", 1)[-1], "--disable-dynamic-vram"],
+                   cwd=app_dir, log_path=self.log_path)
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self.up():
@@ -94,16 +106,19 @@ class Comfy:
     def output_for(self, entry: dict, node: str = "16") -> Path | None:
         """Newest saved file produced by the graph's writer node."""
         outputs = (entry or {}).get("outputs") or {}
+        base = self.app_dir / "output" if self.app_dir else None
+        if base is None:
+            return None
         for item in outputs.get(node, {}).get("gifs", []) or []:
             name = item.get("subpath") or item.get("filename")
-            if name and self.comfy_root:
-                base = self.comfy_root / "output"
-                candidate = base / name
-                if candidate.exists():
-                    return candidate
-                plain = base / Path(name).name
-                if plain.exists():
-                    return plain
+            if not name:
+                continue
+            candidate = base / name
+            if candidate.exists():
+                return candidate
+            plain = base / Path(name).name
+            if plain.exists():
+                return plain
         return None
 
     def wait(self, prompt_id: str, *, timeout: float = 1800.0,

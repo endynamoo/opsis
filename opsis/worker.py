@@ -28,11 +28,25 @@ def heartbeat_path(data_dir: Path) -> Path:
 
 
 def _write_heartbeat(data_dir: Path, payload: dict) -> None:
+    """Write the heartbeat, tolerating a reader holding the file open.
+
+    Windows refuses the replace while another process reads the destination, and a
+    status file must never be the reason the worker dies — so the final failure is
+    swallowed rather than raised.
+    """
     path = heartbeat_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    text = json.dumps(payload, indent=1)
+    for attempt in range(6):
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 5:
+                return
+            time.sleep(0.02 * (attempt + 1))
 
 
 def read_heartbeat(data_dir: Path) -> dict | None:
@@ -119,6 +133,14 @@ def run_forever(cfg, executor, *, poll: float = 2.0, max_jobs: int | None = None
                 worker_id: str = "worker", on_idle=None) -> int:
     """The worker loop. Exits on the stop file, max_jobs, or Ctrl-C."""
     done = 0
+
+    def beat(job_id: str | None = None) -> None:
+        _write_heartbeat(cfg.data_dir, {
+            "pid": os.getpid(), "host": socket.gethostname(),
+            "worker": worker_id, "job": job_id, "at": time.time(),
+        })
+
+    beat()  # an idle worker is alive: the cockpit must not call it dead between jobs
     try:
         while True:
             if stop_requested(cfg):
@@ -127,6 +149,7 @@ def run_forever(cfg, executor, *, poll: float = 2.0, max_jobs: int | None = None
             if job is None:
                 if on_idle:
                     on_idle()
+                beat()
                 time.sleep(poll)
                 continue
             done += 1

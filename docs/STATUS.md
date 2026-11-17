@@ -28,11 +28,28 @@ this file says where the build actually is.
 
 ## Blocked on the GPU (a card we do not have yet)
 
-Ordered by what would be learned first:
+**Measured on 2026-11-17, first real render attempt** (`tools/vram_probe.py`, one beat,
+81 frames, 4 steps, `blocks_to_swap=30`):
 
-1. **One real motion render.** Submit the A14B graph through `opsis.comfy`, confirm the
-   node names and the fp8 text-encoder load, check the take lands and plays. This is the
-   first thing to do when the card is free.
+- The graph **is accepted and executes**: Comfy encoded the prompt through T5 and ran
+  `WanVAE encoding frames 21/21` on the start image. That part is no longer theory.
+- Peak **13.5 GB** of 15.92 — *higher* than the 10.92 GB the proven wrapper measured at
+  97 frames / 6 steps / swap 20. So `blocks_to_swap=30` is not the memory lever it looks
+  like (applying the LoRA after the swap likely re-materialises weights), and it is much
+  slower: 19 minutes without a finished clip before the run was interrupted.
+- **Sharing verdict:** with a 5–6 GB co-tenant the budget is ~10.4 GB, so A14B Q4_K_M
+  does **not** fit alongside anything. Fitting candidates, in order of expected value:
+  TI2V-5B (~5–7 GB), Q3_K_M at low swap (~7.5–8.5 GB predicted, 13.4 GB download), or
+  running A14B only when the card is free.
+- **Interruption cause worth remembering:** the worker doing that render had been started
+  from a shell, and when the shell was reaped Comfy went with it. Start the worker through
+  the scheduled task, never from a terminal you might close.
+
+Remaining GPU debt, ordered by what would be learned first:
+
+1. **One completed clip.** Nothing has produced a take yet. Next attempt: Q3_K_M at
+   `blocks_to_swap=20` (or 5B), worker started by the task, and read the peak out of
+   `comfy/server_*.log` (`Max allocated memory`) rather than GPU counters mid-run.
 2. **The fp8 question.** `opsis/pipeline/a14b.py` points at
    `umt5-xxl-enc-fp8_e4m3fn.safetensors` but leaves the loader's `precision` at `bf16`
    because that is the proven value. Confirm whether the node accepts an fp8 value.
@@ -42,7 +59,7 @@ Ordered by what would be learned first:
 4. **Comfy shutdown policy.** `Comfy.stop()` kills the port owner. Decide whether that
    happens per job or on idle, and measure what it costs to restart.
 5. **The quant benchmark** (A/B/C/D in [models.md](models.md)): 4 vs 6 steps, Q3_K_M vs
-   Q4_K_M, and TI2V-5B. One clip each, same keyframe and seed, ~30 minutes of GPU.
+   Q4_K_M, and TI2V-5B. One clip each, same keyframe and seed.
 
 ## Known gaps that are not about the GPU
 

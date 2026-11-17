@@ -109,6 +109,29 @@ class WorkerTest(unittest.TestCase):
         worker.clear_stop(self.cfg)
         self.assertFalse(worker.stop_requested(self.cfg))
 
+    def test_an_idle_worker_still_beats(self):
+        """Between jobs the cockpit must see it alive; on exit it must see it dead."""
+        import threading
+        import time
+
+        worker.clear_stop(self.cfg)
+        thread = threading.Thread(target=worker.run_forever,
+                                  args=(self.cfg, lambda *a: "ok"),
+                                  kwargs={"poll": 0.02}, daemon=True)
+        thread.start()
+        alive_during = False
+        deadline = time.time() + 2
+        while time.time() < deadline:
+            beat = worker.read_heartbeat(self.cfg.data_dir)
+            if beat and beat.get("at"):
+                alive_during = worker.alive(self.cfg.data_dir)
+                break
+            time.sleep(0.02)
+        worker.request_stop(self.cfg)
+        thread.join(timeout=5)
+        self.assertTrue(alive_during, "an idle worker looked dead")
+        self.assertFalse(worker.alive(self.cfg.data_dir), "a stopped worker still looked alive")
+
     def test_jobs_from_several_projects_are_served_by_one_worker(self):
         second = store.create(self.cfg.projects_dir, "Second Book")
         jobs.create(self.project_dir, "motion", ["01_0"])
