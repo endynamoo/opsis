@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from opsis import config, server
+from tests.test_workspace import HAS_FFMPEG, _make_workspace
 
 BOOK = (
     "CHAPTER I\n\nInduction is the power which electricity of tension possesses of "
@@ -131,6 +132,73 @@ class ServerTest(unittest.TestCase):
         created = self.client.post("/api/projects", data={"title": "Gone", "text": BOOK}).json()
         self.assertEqual(self.client.delete(f'/api/projects/{created["id"]}').status_code, 204)
         self.assertEqual(self.client.get(f'/api/projects/{created["id"]}').status_code, 404)
+
+
+@unittest.skipUnless(HAS_FFMPEG, "needs ffmpeg and ffprobe")
+class WorkspaceEndpointTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cfg = config.load(self.tmp / "config.json", data_dir=self.tmp / "data")
+        self.cfg.ensure_dirs()
+        self.client = TestClient(server.create_app(self.cfg))
+        self.project = self.client.post("/api/projects", data={
+            "title": "Timeline", "text": BOOK, "part_size": 1}).json()
+        self.part_id = self.project["parts"][0]["id"]
+        self.folder = _make_workspace(self.tmp / "ws" / "ch01_1-13")
+
+    def attach(self, path=None, part_id=None):
+        return self.client.post(
+            f'/api/projects/{self.project["id"]}/workspaces',
+            data={"part_id": part_id or self.part_id,
+                  "path": str(path if path is not None else self.folder)})
+
+    def test_attach_records_the_workspace(self):
+        response = self.attach()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["workspaces"][self.part_id],
+                         str(self.folder.resolve()))
+
+    def test_attach_rejects_a_folder_without_shots(self):
+        empty = Path(tempfile.mkdtemp())
+        self.assertEqual(self.attach(path=empty).status_code, 422)
+
+    def test_attach_rejects_unknown_part(self):
+        self.assertEqual(self.attach(part_id="nope-p1").status_code, 422)
+
+    def test_timeline_before_attach_is_404(self):
+        self.assertEqual(
+            self.client.get(f'/api/projects/{self.project["id"]}/parts/{self.part_id}/timeline')
+            .status_code, 404)
+
+    def test_timeline_after_attach(self):
+        self.attach()
+        response = self.client.get(
+            f'/api/projects/{self.project["id"]}/parts/{self.part_id}/timeline')
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["beat_count"], 2)
+        self.assertEqual(body["part"]["id"], self.part_id)
+        self.assertEqual(body["shots"][0]["beats"][0]["clip"], "m01_0.mp4")
+
+    def test_media_serves_a_clip(self):
+        self.attach()
+        response = self.client.get(
+            f'/api/media?pid={self.project["id"]}&part_id={self.part_id}&rel=motion/m01_0.mp4')
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(len(response.content), 100)
+
+    def test_media_refuses_traversal(self):
+        self.attach()
+        response = self.client.get(
+            f'/api/media?pid={self.project["id"]}&part_id={self.part_id}&rel=../../config.json')
+        self.assertEqual(response.status_code, 404)
+
+    def test_media_refuses_an_absolute_path(self):
+        self.attach()
+        response = self.client.get(
+            f'/api/media?pid={self.project["id"]}&part_id={self.part_id}'
+            f'&rel=C:/Windows/win.ini')
+        self.assertEqual(response.status_code, 404)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
-/* Opsis launcher + project detail. No framework, no build step. */
+/* Opsis launcher, project view and the read-only cockpit. No framework. */
 const $ = (sel) => document.querySelector(sel);
 
 async function api(path, options = {}) {
   const response = await fetch(path, options);
   if (!response.ok) {
     let detail = response.statusText;
-    try { const body = await response.json(); detail = body.detail || detail; } catch (e) { /* no body */ }
+    try { const body = await response.json(); detail = body.detail || detail; } catch (e) { /* empty body */ }
     throw new Error(detail);
   }
   return response.status === 204 ? null : response.json();
@@ -16,41 +16,31 @@ function say(el, text, kind) {
   el.className = "status" + (kind ? " " + kind : "");
 }
 
+function mediaUrl(pid, partId, rel) {
+  return `/api/media?pid=${encodeURIComponent(pid)}&part_id=${encodeURIComponent(partId)}`
+    + `&rel=${encodeURIComponent(rel)}`;
+}
+
 /* ---------------------------------------------------------------- health */
 async function loadHealth() {
   const strip = $("#health");
   try {
     const h = await api("/api/health");
     const missing = Object.entries(h.paths).filter(([, v]) => !v.ok).map(([k]) => k);
-    const pills = [
+    strip.innerHTML = [
       `<span class="pill">ocr: ${h.ocr}</span>`,
       `<span class="pill">parts: ${h.part_size}</span>`,
       missing.length
         ? `<span class="pill bad">not installed: ${missing.join(", ")}</span>`
         : `<span class="pill">paths ok</span>`,
-    ];
-    strip.innerHTML = pills.join("");
-    if (!$("#part-size").value || $("#part-size").value === "13") {
-      $("#part-size").value = h.part_size;
-    }
+    ].join("");
+    if (!$("#part-size").value || $("#part-size").value === "13") $("#part-size").value = h.part_size;
   } catch (err) {
     strip.innerHTML = `<span class="pill bad">server unreachable: ${err.message}</span>`;
   }
 }
 
 /* -------------------------------------------------------------- projects */
-function projectRow(p) {
-  const row = document.createElement("div");
-  row.className = "project";
-  row.innerHTML = `
-    <div class="t">${p.title}${p.author ? ` <span class="m">· ${p.author}</span>` : ""}</div>
-    <div class="m">${p.chapter_count} chapter${p.chapter_count === 1 ? "" : "s"} ·
-      ${p.paragraph_count} paragraphs · ${p.parts.length} part${p.parts.length === 1 ? "" : "s"} ·
-      ${p.part_size}/part</div>`;
-  row.onclick = () => openProject(p.id);
-  return row;
-}
-
 async function loadProjects() {
   const box = $("#projects");
   try {
@@ -60,20 +50,28 @@ async function loadProjects() {
       box.innerHTML = `<p class="empty">Nothing yet. Make one on the left.</p>`;
       return;
     }
-    projects.forEach((p) => box.appendChild(projectRow(p)));
+    projects.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "project";
+      row.innerHTML = `
+        <div class="t">${p.title}${p.author ? ` <span class="m">· ${p.author}</span>` : ""}</div>
+        <div class="m">${p.chapter_count} chapter${p.chapter_count === 1 ? "" : "s"} ·
+          ${p.paragraph_count} paragraphs · ${p.parts.length} part${p.parts.length === 1 ? "" : "s"} ·
+          ${p.part_size}/part</div>`;
+      row.onclick = () => openProject(p.id);
+      box.appendChild(row);
+    });
   } catch (err) {
     box.innerHTML = `<p class="empty">Could not list projects: ${err.message}</p>`;
   }
 }
 
-/* ---------------------------------------------------------------- create */
 async function createProject() {
   const status = $("#status");
   const file = $("#file").files[0];
   const text = $("#text").value.trim();
   const url = $("#url").value.trim();
   const title = $("#title").value.trim();
-
   if (!title) { say(status, "A title is needed.", "bad"); return; }
   if (!file && !text && !url) { say(status, "Give a file, some text, or a link.", "bad"); return; }
 
@@ -90,8 +88,8 @@ async function createProject() {
   try {
     const project = await api("/api/projects", { method: "POST", body: form });
     say(status, `Made “${project.title}” — ${project.chapter_count} chapters, ${project.parts.length} parts.`, "ok");
-    $("#title").value = ""; $("#author").value = ""; $("#text").value = ""; $("#url").value = "";
-    $("#file").value = ""; $("#dropLabel").textContent = "Drop a book here, or click to choose";
+    ["#title", "#author", "#text", "#url", "#file"].forEach((sel) => { $(sel).value = ""; });
+    $("#dropLabel").textContent = "Drop a book here, or click to choose";
     await loadProjects();
     openProject(project.id);
   } catch (err) {
@@ -104,25 +102,29 @@ async function createProject() {
 /* ---------------------------------------------------------------- detail */
 let current = null;
 
+function show(view) {
+  ["#launcher", "#detail", "#cockpit"].forEach((sel) => { $(sel).hidden = sel !== view; });
+}
+
 async function openProject(id) {
   const p = await api(`/api/projects/${id}`);
   current = p;
-  $("#launcher").hidden = true;
-  $("#detail").hidden = false;
+  show("#detail");
+  setHash(`#/p/${id}`);
   $("#d-title").textContent = p.title;
-  $("#d-meta").textContent = [
-    p.author,
-    `${p.chapter_count} chapters`,
-    `${p.paragraph_count} paragraphs`,
-    p.source && p.source.kind ? `source: ${p.source.kind}` : null,
-    p.ocr_used === undefined ? null : null,
-  ].filter(Boolean).join(" · ");
+  $("#d-meta").textContent = [p.author,
+    `${p.chapter_count} chapters`, `${p.paragraph_count} paragraphs`,
+    p.source && p.source.kind ? `source: ${p.source.kind}` : null].filter(Boolean).join(" · ");
   $("#d-part-size").value = p.part_size;
+
+  const select = $("#ws-part");
+  select.innerHTML = p.parts.map((part) =>
+    `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+
   renderChapters(p);
 }
 
 function renderChapters(p) {
-  const table = $("#d-chapters");
   const byChapter = new Map();
   p.parts.forEach((part) => {
     if (!byChapter.has(part.chapter)) byChapter.set(part.chapter, []);
@@ -130,26 +132,44 @@ function renderChapters(p) {
   });
   const rows = p.chapters.map((chapter) => {
     const parts = byChapter.get(chapter.id) || [];
-    const labels = parts.map((part) => part.label).join(", ");
+    const cells = parts.map((part) => {
+      const attached = Boolean((p.workspaces || {})[part.id]);
+      const action = attached
+        ? `<button data-open="${part.id}">open</button>`
+        : `<button data-pick="${part.id}">attach</button>`;
+      return `<div class="part">${part.label} · ${part.count}¶ ${action}</div>`;
+    }).join("");
     return `<tr>
       <td class="num">${chapter.id}</td>
       <td>${chapter.title || chapter.id}</td>
       <td class="num">${chapter.paragraphs}</td>
-      <td>${labels || "–"}</td>
+      <td>${cells || "–"}</td>
     </tr>`;
   }).join("");
-  table.innerHTML = `<tr><th>id</th><th>chapter</th><th>¶</th><th>parts</th></tr>${rows}`;
+  $("#d-chapters").innerHTML =
+    `<tr><th>id</th><th>chapter</th><th>¶</th><th>parts</th></tr>${rows}`;
+
+  $("#d-chapters").querySelectorAll("button[data-open]").forEach((button) => {
+    button.onclick = () => openCockpit(current.id, button.dataset.open);
+  });
+  $("#d-chapters").querySelectorAll("button[data-pick]").forEach((button) => {
+    button.onclick = () => {
+      $("#ws-part").value = button.dataset.pick;
+      $("#ws-path").focus();
+      say($("#ws-status"), "Paste the workspace folder, then Attach.");
+    };
+  });
 }
 
-async function replan() {
-  if (!current) return;
-  const status = $("#d-status");
+async function attachWorkspace() {
+  const status = $("#ws-status");
   const form = new FormData();
-  form.append("part_size", $("#d-part-size").value);
-  say(status, "Re-planning…");
+  form.append("part_id", $("#ws-part").value);
+  form.append("path", $("#ws-path").value.trim());
+  say(status, "Attaching…");
   try {
-    current = await api(`/api/projects/${current.id}/parts`, { method: "POST", body: form });
-    say(status, `${current.parts.length} parts.`, "ok");
+    current = await api(`/api/projects/${current.id}/workspaces`, { method: "POST", body: form });
+    say(status, "Attached.", "ok");
     renderChapters(current);
     await loadProjects();
   } catch (err) {
@@ -157,24 +177,187 @@ async function replan() {
   }
 }
 
+async function replan() {
+  if (!current) return;
+  const form = new FormData();
+  form.append("part_size", $("#d-part-size").value);
+  say($("#d-status"), "Re-planning…");
+  try {
+    current = await api(`/api/projects/${current.id}/parts`, { method: "POST", body: form });
+    say($("#d-status"), `${current.parts.length} parts.`, "ok");
+    $("#ws-part").innerHTML = current.parts.map((part) =>
+      `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+    renderChapters(current);
+    await loadProjects();
+  } catch (err) {
+    say($("#d-status"), err.message, "bad");
+  }
+}
+
+/* --------------------------------------------------------------- cockpit */
+const cockpit = { projectId: null, partId: null, timeline: null, flat: [], selected: -1 };
+
+function flattenBeats(timeline) {
+  const flat = [];
+  timeline.shots.forEach((shot, shotIndex) => {
+    shot.beats.forEach((beat, beatIndex) => {
+      flat.push({ shot, shotIndex, beat, beatIndex });
+    });
+  });
+  return flat;
+}
+
+async function openCockpit(projectId, partId) {
+  const timeline = await api(`/api/projects/${projectId}/parts/${partId}/timeline`);
+  if (!current || current.id !== projectId) current = await api(`/api/projects/${projectId}`);
+  Object.assign(cockpit, { projectId, partId, timeline, flat: flattenBeats(timeline), selected: -1 });
+  show("#cockpit");
+  setHash(`#/p/${projectId}/c/${partId}`);
+
+  $("#c-title").textContent = `${current.title} — ${timeline.part.chapter} ${timeline.part.label || ""}`;
+  $("#c-meta").textContent = [
+    `${timeline.shots.length} shots`,
+    `${timeline.beat_count} beats`,
+    `${timeline.total_secs.toFixed(1)}s`,
+    timeline.missing_clips ? `${timeline.missing_clips} without a clip` : "every beat has a clip",
+    timeline.stretched ? `${timeline.stretched} stretched` : null,
+    timeline.film ? `film ${Math.round(timeline.film.bytes / 1048576)} MB` : "not assembled yet",
+  ].filter(Boolean).join(" · ");
+
+  const actions = $("#c-actions");
+  actions.innerHTML = timeline.film
+    ? `<button id="play-film" class="primary">Play the film</button>`
+    : `<span class="pill bad">no assembled film yet</span>`;
+  if (timeline.film) {
+    $("#play-film").onclick = () => selectBeat(0, { film: true });
+  }
+
+  renderTimeline();
+  selectBeat(0);
+}
+
+function renderTimeline() {
+  const { timeline } = cockpit;
+  const total = timeline.total_secs || 1;
+  const ruler = [];
+  const step = total > 240 ? 60 : total > 60 ? 30 : 10;
+  for (let t = 0; t < total; t += step) {
+    ruler.push(`<span style="left:${(t / total) * 100}%">${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}</span>`);
+  }
+
+  let beatIndex = 0;
+  const blocks = timeline.shots.map((shot) => shot.beats.map((beat) => {
+    const width = (beat.wanted_secs / total) * 100;
+    const missing = beat.clip ? "" : " missing";
+    const label = escapeHtml(`s${String(shot.i).padStart(2, "0")}b${beat.k} ${beat.wanted_secs.toFixed(1)}s`);
+    const block = `<div class="tl-beat${missing}" data-beat="${beatIndex}" style="width:${width}%">
+      <div class="lbl">${label}</div></div>`;
+    beatIndex += 1;
+    return block;
+  }).join("")).join("");
+
+  $("#c-timeline").innerHTML = `
+    <div class="tl-ruler">${ruler.join("")}</div>
+    <div class="tl-lane">${blocks}</div>`;
+
+  $("#c-timeline").querySelectorAll(".tl-beat").forEach((block) => {
+    block.onclick = () => selectBeat(Number(block.dataset.beat));
+  });
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+}
+
+function selectBeat(index, options = {}) {
+  const entry = cockpit.flat[index];
+  if (!entry) return;
+  cockpit.selected = index;
+
+  $("#c-timeline").querySelectorAll(".tl-beat").forEach((block) => {
+    block.classList.toggle("sel", Number(block.dataset.beat) === index);
+  });
+
+  const video = $("#c-video");
+  if (options.film && cockpit.timeline.film) {
+    video.src = mediaUrl(cockpit.projectId, cockpit.partId, cockpit.timeline.film.name);
+  } else if (entry.beat.clip) {
+    video.src = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${entry.beat.clip}`);
+  } else {
+    video.removeAttribute("src");
+    video.load();
+  }
+
+  const handling = entry.beat.handling;
+  const kindClass = handling.kind === "fits" ? "ok" : handling.kind === "missing" ? "warn" : "warn";
+  $("#c-pane-title").textContent = `Shot ${entry.shot.i} · beat ${entry.beat.k}`;
+  $("#c-pane-body").innerHTML = `
+    <div class="kv">wanted<b>${entry.beat.wanted_secs.toFixed(2)} s</b></div>
+    <div class="kv">clip<b class="${entry.beat.clip ? "" : "warn"}">${entry.beat.clip || "none"}</b></div>
+    <div class="kv">clip length<b>${entry.beat.clip_secs !== null ? entry.beat.clip_secs.toFixed(2) + " s" : "—"}</b></div>
+    <div class="kv">handling<b class="${kindClass}">${handling.label}</b></div>
+    <div class="kv">keyframe<b>${entry.beat.has_keyframe ? "yes" : "missing"}</b></div>
+    <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
+    <div class="kv">shot audio<b>${entry.shot.audio_secs.toFixed(1)} s</b></div>
+    <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>`;
+}
+
+function stepBeat(delta) {
+  if (!cockpit.flat.length) return;
+  const next = Math.max(0, Math.min(cockpit.flat.length - 1, cockpit.selected + delta));
+  selectBeat(next);
+}
+
+/* ------------------------------------------------------------------ route */
+/* #/  |  #/p/<project>  |  #/p/<project>/c/<part> — a refresh lands where you were. */
+function setHash(hash) {
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+}
+
+function route() {
+  const path = location.hash.replace(/^#/, "");
+  const match = path.match(/^\/p\/([^/]+)(?:\/c\/([^/]+))?$/);
+  if (!match) { show("#launcher"); loadProjects(); return; }
+  if (match[2]) openCockpit(match[1], match[2]);
+  else openProject(match[1]);
+}
+
 /* ------------------------------------------------------------------ wire */
 function wire() {
   $("#create").onclick = createProject;
   $("#replan").onclick = replan;
-  $("#back").onclick = () => {
-    $("#detail").hidden = true;
-    $("#launcher").hidden = false;
-    loadProjects();
+  $("#attach").onclick = attachWorkspace;
+  $("#back").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
+  $("#c-back").onclick = () => {
+    setHash(`#/p/${cockpit.projectId || current.id}`);
+    openProject(cockpit.projectId || current.id);
   };
+
+  $("#c-collapse").onclick = () => {
+    const pane = $("#c-pane");
+    pane.classList.toggle("closed");
+    $(".cockpit").classList.toggle("pane-closed", pane.classList.contains("closed"));
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if ($("#cockpit").hidden) return;
+    if (event.target.matches("input, textarea, select")) return;
+    if (event.key === "ArrowRight" || event.key === ".") { stepBeat(1); event.preventDefault(); }
+    if (event.key === "ArrowLeft" || event.key === ",") { stepBeat(-1); event.preventDefault(); }
+    if (event.key === " ") {
+      const video = $("#c-video");
+      if (video.paused) video.play(); else video.pause();
+      event.preventDefault();
+    }
+  });
 
   const drop = $("#drop");
   const fileInput = $("#file");
   fileInput.onchange = () => {
     const file = fileInput.files[0];
-    if (file) {
-      $("#dropLabel").textContent = file.name;
-      if (!$("#title").value) $("#title").value = file.name.replace(/\.[^.]+$/, "");
-    }
+    if (!file) return;
+    $("#dropLabel").textContent = file.name;
+    if (!$("#title").value) $("#title").value = file.name.replace(/\.[^.]+$/, "");
   };
   ["dragenter", "dragover"].forEach((evt) => drop.addEventListener(evt, (e) => {
     e.preventDefault(); drop.classList.add("hot");
@@ -192,4 +375,5 @@ function wire() {
 
 wire();
 loadHealth();
-loadProjects();
+window.addEventListener("hashchange", route);
+route();

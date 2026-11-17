@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config as config_mod, ingest, ocr, segment, store
+from . import __version__, config as config_mod, ingest, ocr, segment, store, workspace
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -39,6 +39,7 @@ def _project_payload(cfg, project: store.Project) -> dict:
         "prompts": project.data.get("prompts", {}),
         "chapters": project.data.get("chapters", []),
         "parts": project.data.get("parts", []),
+        "workspaces": project.data.get("workspaces", {}),
         "chapter_count": len(project.data.get("chapters", [])),
         "paragraph_count": sum(c.get("paragraphs", 0) for c in project.data.get("chapters", [])),
         "has_text": (project.source_dir / "extracted.txt").exists(),
@@ -171,7 +172,49 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         store.delete(cfg.projects_dir, pid)
         return Response(status_code=204)
 
-    # --------------------------------------------------------------- ui
+    # ------------------------------------------------------- workspaces
+    @app.post("/api/projects/{pid}/workspaces")
+    def attach_workspace(pid: str, part_id: str = Form(...), path: str = Form(...)):
+        project = _load(pid)
+        parts = {p["id"]: p for p in project.data.get("parts", [])}
+        if part_id not in parts:
+            raise HTTPException(422, "no such part in this project")
+        target = Path(path).expanduser()
+        if not target.is_dir():
+            raise HTTPException(422, "that path is not a folder")
+        if not (target / "shots.json").exists():
+            raise HTTPException(422, "that folder has no shots.json — not a workspace")
+        project.data.setdefault("workspaces", {})[part_id] = str(target.resolve())
+        project.save()
+        return _project_payload(cfg, project)
+
+    @app.get("/api/projects/{pid}/parts/{part_id}/timeline")
+    def part_timeline(pid: str, part_id: str):
+        project = _load(pid)
+        part = next((p for p in project.data.get("parts", []) if p["id"] == part_id), None)
+        if part is None:
+            raise HTTPException(404, "no such part")
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        try:
+            return workspace.read_timeline(folder, part)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/media")
+    def media(pid: str, part_id: str, rel: str):
+        """Serve a file from the part's workspace — nothing outside it."""
+        project = _load(pid)
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        root = folder.resolve()
+        candidate = (root / rel).resolve()
+        if not candidate.is_relative_to(root) or not candidate.is_file():
+            raise HTTPException(404, "no such media")
+        return FileResponse(candidate)
+
     if WEB_DIR.exists():
         app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
 

@@ -16,5 +16,7 @@ jobs:
           cache: pip
       - name: Install test dependencies
         run: pip install -r requirements-test.txt
+      - name: Install ffmpeg (timeline tests probe real media)
+        run: choco install ffmpeg -y --no-progress
       - name: Run the suite
         run: python -m unittest discover -s tests -t . -v

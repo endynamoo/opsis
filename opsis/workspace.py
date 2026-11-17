@@ -1,0 +1,132 @@
+"""Read a part workspace into a timeline.
+
+A workspace is the pipeline's on-disk layout, unchanged:
+
+    shots.json        the storyboard (shots, beats, narration, camera)
+    frames/           shotNN_bK.png keyframes
+    audio/            shotNN.wav narration
+    motion/           mNN_K.mp4 beat clips
+    <tag>.mp4         the assembled film
+
+The timeline's clock comes from the narration: `segcut.plan()` cuts each shot at
+its spoken pauses, so "wanted seconds" is what the beat must fill on screen.
+Reading is cheap and side-effect free; probing is cached by (path, mtime).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .pipeline import segcut
+from .proc import run
+
+FPS = 24
+_SECONDS_CACHE: dict[tuple[str, float], float] = {}
+
+
+def probe_seconds(path: Path) -> float | None:
+    """Duration of a media file, or None. Cached until the file's mtime changes."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    key = (str(path), path.stat().st_mtime)
+    if key in _SECONDS_CACHE:
+        return _SECONDS_CACHE[key]
+    result = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                  "-of", "csv=p=0", str(path)], check=False)
+    try:
+        seconds = float((result.stdout or "").strip())
+    except ValueError:
+        seconds = None
+    if seconds is not None:
+        _SECONDS_CACHE[key] = seconds
+    return seconds
+
+
+def _handling(wanted: float, have: float | None) -> dict:
+    if have is None:
+        return {"kind": "missing", "label": "no clip", "ratio": None}
+    if have <= 0:
+        return {"kind": "missing", "label": "empty clip", "ratio": None}
+    ratio = wanted / have
+    if ratio <= 1.04:
+        return {"kind": "fits", "label": "fits", "ratio": ratio}
+    if ratio <= 1.9:
+        return {"kind": "slow", "label": f"×{ratio:.2f} slow", "ratio": ratio}
+    return {"kind": "pingpong", "label": f"×{ratio:.2f} ping-pong", "ratio": ratio}
+
+
+def _beat_text(shot: dict, k: int) -> str:
+    beats = shot.get("beats") or []
+    if 0 <= k < len(beats) and beats[k]:
+        return str(beats[k])
+    return str(shot.get("scene") or "")
+
+
+def read_timeline(workspace: Path, part: dict | None = None) -> dict:
+    """Timeline for one part workspace. Raises FileNotFoundError without shots.json."""
+    workspace = Path(workspace)
+    shots_path = workspace / "shots.json"
+    if not shots_path.exists():
+        raise FileNotFoundError(f"no shots.json in {workspace}")
+
+    shots = json.loads(shots_path.read_text(encoding="utf-8"))
+    frames = workspace / "frames"
+    audio = workspace / "audio"
+    motion = workspace / "motion"
+
+    rows = segcut.plan(shots, frames, audio, fps=FPS)
+    by_shot: dict[int, dict] = {}
+    for (shot, k, image, n_frames, clip_len, narr_secs) in rows:
+        wanted = round(n_frames / FPS, 3)
+        clip = motion / f"m{shot['i']:02d}_{k}.mp4"
+        have = probe_seconds(clip) if clip.exists() else None
+        entry = by_shot.setdefault(shot["i"], {
+            "i": shot["i"],
+            "camera": shot.get("camera", "static"),
+            "narration": (shot.get("narration") or "").strip(),
+            "audio_secs": round(narr_secs, 3),
+            "beats": [],
+        })
+        entry["beats"].append({
+            "k": k,
+            "wanted_secs": wanted,
+            "has_keyframe": Path(image).exists(),
+            "clip": clip.name if clip.exists() else None,
+            "clip_secs": round(have, 3) if have is not None else None,
+            "handling": _handling(wanted, have),
+            "text": _beat_text(shot, k),
+        })
+
+    timeline_shots = [by_shot[key] for key in sorted(by_shot)]
+    total = round(sum(b["wanted_secs"] for s in timeline_shots for b in s["beats"]), 3)
+
+    film_path = workspace / f"{workspace.name}.mp4"
+    film = None
+    if film_path.exists():
+        stat = film_path.stat()
+        film = {"name": film_path.name, "bytes": stat.st_size,
+                "mtime": stat.st_mtime, "secs": probe_seconds(film_path)}
+
+    return {
+        "part": part or {},
+        "workspace": str(workspace),
+        "fps": FPS,
+        "total_secs": total,
+        "shots": timeline_shots,
+        "beat_count": sum(len(s["beats"]) for s in timeline_shots),
+        "film": film,
+        "missing_clips": sum(1 for s in timeline_shots for b in s["beats"]
+                             if b["clip"] is None),
+        "stretched": sum(1 for s in timeline_shots for b in s["beats"]
+                         if b["handling"]["kind"] in ("slow", "pingpong")),
+    }
+
+
+def workspace_for(project, part_id: str) -> Path | None:
+    """The workspace attached to a part, if any."""
+    raw = (project.data.get("workspaces") or {}).get(part_id)
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.exists() else None

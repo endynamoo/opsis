@@ -57,6 +57,7 @@
     <button id="back" class="ghost">← all projects</button>
     <h2 id="d-title"></h2>
     <p class="sub" id="d-meta"></p>
+
     <div class="parts-control">
       <label>Paragraphs per part
         <input id="d-part-size" type="number" min="1" max="200">
@@ -64,7 +65,46 @@
       <button id="replan">Re-plan parts</button>
       <span id="d-status" class="status"></span>
     </div>
+
+    <div class="attach">
+      <label>Attach a workspace
+        <input id="ws-path" placeholder="C:\Apps\FaradayFilm\batch\ch01_1-13">
+      </label>
+      <label>to part
+        <select id="ws-part"></select>
+      </label>
+      <button id="attach">Attach</button>
+      <span id="ws-status" class="status"></span>
+    </div>
+
     <table class="chapters" id="d-chapters"></table>
+  </section>
+</main>
+
+<main id="cockpit" hidden class="single">
+  <section class="panel wide">
+    <div class="cockpit-head">
+      <button id="c-back" class="ghost">← project</button>
+      <div>
+        <h2 id="c-title"></h2>
+        <p class="sub" id="c-meta"></p>
+      </div>
+      <div class="ctxbar" id="c-actions"></div>
+    </div>
+
+    <div class="cockpit">
+      <div class="stage">
+        <video id="c-video" controls preload="metadata"></video>
+        <div class="timeline" id="c-timeline"></div>
+      </div>
+      <aside class="pane" id="c-pane">
+        <div class="pane-head">
+          <span id="c-pane-title">Beat</span>
+          <button id="c-collapse" class="chev" title="collapse">▸</button>
+        </div>
+        <div class="pane-body" id="c-pane-body"></div>
+      </aside>
+    </div>
   </section>
 </main>
 
