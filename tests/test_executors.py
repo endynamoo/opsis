@@ -103,6 +103,18 @@ class ComfyClientTest(unittest.TestCase):
             client.ensure(timeout=1)
         self.assertIn("main.py", str(ctx.exception))
 
+    def test_main_py_is_found_one_level_down(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "ComfyUI").mkdir()
+        (root / "ComfyUI" / "main.py").write_text("", encoding="utf-8")
+        client = comfy.Comfy(comfy_root=root)
+        self.assertEqual(client.app_dir, root / "ComfyUI")
+
+    def test_main_py_is_found_at_the_root(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "main.py").write_text("", encoding="utf-8")
+        self.assertEqual(comfy.Comfy(comfy_root=root).app_dir, root)
+
     def test_ensure_starts_comfy_with_dynamic_vram_disabled(self):
         root = Path(tempfile.mkdtemp())
         (root / "main.py").write_text("", encoding="utf-8")
@@ -113,14 +125,31 @@ class ComfyClientTest(unittest.TestCase):
             comfy_root=root, python=python,
             get_json=lambda *a, **k: (_ for _ in ()).throw(OSError()),
         )
-        with mock.patch("opsis.comfy.proc.run", side_effect=lambda *a, **k: started.append(a[0])), \
+        with mock.patch("opsis.comfy.proc.spawn", side_effect=lambda cmd, **kw: started.append(cmd)), \
              mock.patch.object(comfy.Comfy, "up", side_effect=[False, True]):
             client.ensure(timeout=5)
         self.assertTrue(started)
         self.assertIn("--disable-dynamic-vram", started[0])
+        self.assertIn("main.py", started[0])
+
+    def test_ensure_does_not_wait_for_the_server_to_exit(self):
+        """ComfyUI never exits: starting it must use spawn, not the blocking run."""
+        root = Path(tempfile.mkdtemp())
+        (root / "main.py").write_text("", encoding="utf-8")
+        python = root / "python.exe"
+        python.write_bytes(b"")
+        client = comfy.Comfy(comfy_root=root, python=python,
+                             get_json=lambda *a, **k: (_ for _ in ()).throw(OSError()))
+        with mock.patch("opsis.comfy.proc.spawn") as spawn, \
+             mock.patch("opsis.comfy.proc.run") as blocking, \
+             mock.patch.object(comfy.Comfy, "up", side_effect=[False, True]):
+            client.ensure(timeout=5)
+        self.assertTrue(spawn.called)
+        self.assertFalse(blocking.called, "ensure() blocked on a server that never exits")
 
     def test_output_for_prefers_the_subpath(self):
         root = Path(tempfile.mkdtemp())
+        (root / "main.py").write_text("", encoding="utf-8")
         out = root / "output" / "sub"
         out.mkdir(parents=True)
         (out / "clip.mp4").write_bytes(b"x")
