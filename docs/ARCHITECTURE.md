@@ -43,7 +43,8 @@ process that owns the GPU. Nothing else.
 | `opsis/jobs.py` | job records and the state machine; atomic claiming across processes |
 | `opsis/worker.py` | the loop: claim, run, record, heartbeat, stop file |
 | `opsis/worker_main.py` | `python -m opsis.worker_main [--once] [--jobs N]` |
-| `opsis/executors.py` | the four job kinds, and the reasons they can fail |
+| `opsis/executors.py` | the job kinds, and the reasons they can fail |
+| `opsis/continuity.py` | facts a part establishes, BM25 retrieval, and defensively parsed continuity findings |
 | `opsis/comfy.py` | ComfyUI lifecycle + client (start with `--disable-dynamic-vram`, submit, wait, stop) |
 | `opsis/pipeline/` | vendored render code: `segment`, `segcut`, `assemble`, `subs`, `a14b`, `keyframes`, `narration` |
 
@@ -72,16 +73,49 @@ jobs/          <id>.json + <id>.log
 <tag>.mp4      the assembled film
 ```
 
+**Continuity** (`<project>/continuity/`, outside every workspace so a render never sees it)
+```json
+// facts.json — what each part established, replaced per part, never appended twice
+{"version": 1, "chapters": {"ch01": {"parts": {"ch01-p1": {
+  "workspace": "C:\\…", "extracted": "…", "facts": [
+    {"id": "c3f1…", "kind": "attribute|prop|location|time|presence|possession|knowledge",
+     "subject": "Faraday", "attribute": "hair", "value": "black",
+     "statement": "Faraday — hair: black.",
+     "provenance": {"chapter": "ch01", "part": "ch01-p1", "shot": 3, "beat": 1,
+                    "field": "narration", "span": "…", "start": 41, "end": 78}}
+  ]}}}}}
+
+// findings.json — one entry per checked beat, written as it is judged
+{"version": 1, "parts": {"ch04-p1": {"chapter": "ch04", "beats": {"03_1": {
+  "state": "clean|found|error", "at": "…", "error": "",
+  "findings": [{"severity": "high", "target": "03_1", "span": "…",
+                "explanation": "…", "fact": {"statement": "…", "provenance": {…}}}]}}}}}
+```
+
 **Job**
 ```json
-{ "id": "b9b6bbb0", "kind": "motion|keyframes|voice|assemble", "part": "ch01-p1",
+{ "id": "b9b6bbb0", "kind": "motion|keyframes|voice|assemble|director|continuity", "part": "ch01-p1",
   "targets": ["03_2", "03_3"], "params": {"steps": 4, "frames": 97},
   "state": "queued|running|done|failed|cancelled", "detail": "…",
   "log": "jobs/b9b6bbb0.log", "created": "…", "started": null, "ended": null }
 ```
 
-Targets are beat keys for motion (`03_2`), and shot numbers for keyframes and voice —
-narration is per shot because the beat cuts come from the WAV's pauses.
+Targets are beat keys for motion (`03_2`), shot numbers for keyframes and voice —
+narration is per shot because the beat cuts come from the WAV's pauses — and `all`
+(or shot numbers) for continuity, which always checks one part.
+
+## Continuity
+
+A continuity job is CPU plus the Qwen lane: it never starts Comfy, never takes the
+GPU and never blocks a render. For each part up to the target it re-extracts facts
+from `shots.json` (deterministic rules over narration, scene and beats), then for
+each beat retrieves the most relevant *earlier* facts with an in-memory BM25 index
+over the ledger, asks the lane to compare, and writes findings per beat. Model
+output is parsed defensively: malformed JSON, an unknown fact number or an empty
+reply all mean "no findings", and the raw reply stays in the job log.
+
+Findings live in `<project>/continuity/` and are read only by `/api/…/continuity`
+and the cockpit. `assemble.py` never reads them: a finding is advice, not a gate.
 
 ## Timeline semantics
 
@@ -111,6 +145,9 @@ drift.
   every transition; the cockpit treats a heartbeat older than 20 s as dead.
 - A stop file (`worker.stop`) ends the loop between jobs. It never kills a render in
   flight: Comfy's teardown is a separate decision with a history of its own.
+- A cancel that lands while a job runs **wins**: the worker keeps the record
+  `cancelled` instead of overwriting it with done or failed. Long jobs check their own
+  record between units (continuity does this per beat).
 - Launch is a scheduled task in the logged-on session (`scripts/install_worker_task.ps1`),
   the only channel that has survived an editor session teardown here.
 

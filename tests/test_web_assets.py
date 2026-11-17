@@ -49,6 +49,14 @@ class WebAssetsTest(unittest.TestCase):
         self.assertIn("Rewrite beats", js)
         self.assertIn("/look", js)
 
+    def test_the_continuity_surface_exists(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="c-continuity"', html)
+        self.assertIn("Check continuity", js)
+        self.assertIn("/continuity", js)
+        self.assertIn("data-src", js)
+
 
 if __name__ == "__main__":
     unittest.main()

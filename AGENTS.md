@@ -13,6 +13,11 @@ in a pywebview window, stdlib `unittest`, CI on `windows-latest`.
 closing the window cannot kill a render. Adding `torch`, `diffusers` or a CUDA call to the
 app process breaks that boundary — do not.
 
+**Continuity findings are advice, never a gate.** `opsis/continuity.py` reads `shots.json`
+and writes only `<project>/continuity/`. `assemble.py` and every executor must stay
+unaware of it: a contradiction must never stop, delay or alter a render. The job may use
+the Qwen lane, but it must never start Comfy.
+
 ## Verify before you claim
 
 ```powershell
