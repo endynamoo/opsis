@@ -80,6 +80,7 @@ evidence is not done.
 ## Where things live
 
 - `docs/BRANCHING.md` — the ladder, hotfixes, rollback.
+- `docs/CONCURRENCY.md` — several agents, one repo: worktrees, who pushes, how to untangle.
 - `AGENTS.md` — durable rules for automated agents.
 - `docs/models.md`, `docs/licenses.md` — model stack, quantisation, licensing.
 - `docs/superpowers/` — design specs.

@@ -33,6 +33,19 @@ did **not** verify. Never describe unverified work as working.
   the user's decision; `scripts/promote.ps1` is the only supported path.
 - Details: `docs/BRANCHING.md`.
 
+## More than one agent at a time
+
+Another session may be working in this repository. Before you write anything:
+
+- You get **your own worktree** (`git worktree add ..\opsis-<slug> feat/<slug>`). Do not
+  `git switch` in a checkout another agent is using — their unsaved edits vanish.
+- **Never `git add -A` or `git add .`** in a shared checkout; add explicit paths.
+- Do not reset, clean or stash to "tidy up". Someone else's work may be in that tree.
+- Run `.\scripts\check-ladder.ps1` when you finish; it is read-only and exits 1 if the ladder
+  was bypassed.
+
+Full detail: `docs/CONCURRENCY.md`.
+
 ## Data and files you must not destroy
 
 - `projects/` and any `*.db` hold the user's work — never delete, rewrite or "clean" them.
