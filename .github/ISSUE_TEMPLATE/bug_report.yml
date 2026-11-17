@@ -1,0 +1,63 @@
+name: Bug report
+description: Something breaks, or behaves differently from what the docs say
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One bug per issue — if two things are broken, file two issues.
+
+        If this is a question or an idea, close this and use the feature request template instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The behaviour you saw, and what you expected instead.
+      placeholder: |
+        Expected:
+        Actual:
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps from launching the app, using the smallest input that triggers it.
+      placeholder: |
+        1. Launch with `.\launch.ps1`
+        2. Drop in a PDF
+        3. Click Assemble
+        ...
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which build were you running?
+      description: The rung of the ladder — see `docs/BRANCHING.md`.
+      options:
+        - stable (a promoted build)
+        - testing (a QA candidate)
+        - main (built from source)
+        - not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The `v*` or `known-good-*` tag if there is one, otherwise `git rev-parse --short HEAD`.
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: Windows version, Python version, and anything unusual about the setup.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: The tail of the log around the failure (10–30 lines). Images can be pasted in.
+      render: text

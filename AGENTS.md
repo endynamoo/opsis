@@ -1,0 +1,54 @@
+# Agent rules — Opsis
+
+Read this before changing anything. It is the durable half of the instructions; the task
+you were given is the other half.
+
+## What this app is
+
+A desktop studio that turns a book into a film: ingest (PDF/EPUB/OCR/text) → segment →
+storyboard into shots and beats → timeline → assemble. Python 3.12, FastAPI, plain web UI
+in a pywebview window, stdlib `unittest`, CI on `windows-latest`.
+
+**The app never talks to the GPU.** It writes jobs; a worker outside the app runs them, so
+closing the window cannot kill a render. Adding `torch`, `diffusers` or a CUDA call to the
+app process breaks that boundary — do not.
+
+## Verify before you claim
+
+```powershell
+python -m unittest discover -s tests -t . -v
+```
+
+Run it, and quote the summary line. A change with no test run is not done. If the suite
+cannot run in this environment, say so plainly instead of implying it passed.
+
+When you report back: what changed (files), what you ran, what the output was, and what you
+did **not** verify. Never describe unverified work as working.
+
+## Branches
+
+- Work on a `feat/<slug>` or `fix/<slug>` branch cut from `main`.
+- Merge to `main` only. Open a PR unless the user asks for a direct fast-forward.
+- **Never push to `testing` or `stable`**, and never create `known-good-*` tags. Promotion is
+  the user's decision; `scripts/promote.ps1` is the only supported path.
+- Details: `docs/BRANCHING.md`.
+
+## Data and files you must not destroy
+
+- `projects/` and any `*.db` hold the user's work — never delete, rewrite or "clean" them.
+- `*.log`, `build/`, `dist/` are gitignored runtime noise; do not commit them.
+- Do not add entries to `.gitignore` just to make a stray file disappear from `git status` —
+  delete the stray file or commit it deliberately.
+
+## Style
+
+- Match the surrounding code: 4-space indent, type hints where the module already uses them,
+  no new dependencies unless the task requires one (and then add it to the right
+  `requirements*.txt` with a reason).
+- Small, atomic commits in Conventional Commits form (`feat(scope): …`, `fix(scope): …`).
+- Do not reformat or "tidy" files outside the task. Unrelated churn makes review impossible.
+
+## When in doubt
+
+Ask, or stop and report the ambiguity. A blocked task is cheap; an unreviewable 900-line
+change is not.
