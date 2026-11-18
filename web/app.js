@@ -288,12 +288,22 @@ function renderStage(name, fn) {
 
 function showTab(name) {
   if (!TABS.includes(name)) name = "story";
+  const changed = cockpit.tab !== name;
   cockpit.tab = name;
   TABS.forEach((tab) => {
-    $(`#tab-${tab}`).hidden = tab !== name;
+    const section = $(`#tab-${tab}`);
+    const on = tab === name;
+    section.hidden = !on;
+    section.classList.toggle("on", on);
+    if (on && changed) {
+      section.classList.remove("enter");
+      void section.offsetWidth;      // restart the animation
+      section.classList.add("enter");
+    }
     const button = $(`#c-tabs button[data-tab="${tab}"]`);
-    if (button) button.classList.toggle("on", tab === name);
+    if (button) button.classList.toggle("on", on);
   });
+  if (name !== "timeline") closeSheet();
   if (name === "takes") {
     const frame = $("#c-takes");
     const want = `/review?pid=${encodeURIComponent(cockpit.projectId)}`
@@ -303,34 +313,63 @@ function showTab(name) {
   setHash(`#/p/${cockpit.projectId}/c/${cockpit.partId}/${name}`);
 }
 
+function openSheet() {
+  $("#c-pane").classList.add("open");
+  $("#c-scrim").classList.add("on");
+}
+
 /* ------------------------------------------------------------------ story */
 function renderStory() {
-  const list = $("#c-shots");
-  if (!list) return;
-  list.innerHTML = cockpit.timeline.shots.map((shot) => {
-    const beats = shot.beats || [];
-    const inputs = beats.map((beat) => `<textarea class="beat-input" data-k="${beat.k}" rows="2">${escapeHtml(beat.text || "")}</textarea>`).join("");
-    return `<article class="shot-card" data-shot="${shot.i}">
-      <header>
-        <b>Shot ${String(shot.i).padStart(2, "0")}</b>
-        <span class="m">${beats.length} beat${beats.length === 1 ? "" : "s"} · ${escapeHtml(shot.camera || "static")} · ${beats.reduce((sum, beat) => sum + beat.wanted_secs, 0).toFixed(1)} s</span>
-        <span class="status"></span>
-      </header>
-      ${beats.length
-        ? inputs
-        : `<p class="sub">No beats yet — write them, or rewrite this shot with the Director.</p>`}
-      <div class="row">
-        <button class="ghost save-shot">Save beats</button>
-        <button class="ghost direct-shot">Director</button>
-      </div>
-    </article>`;
-  }).join("");
+  const host = $("#c-shots");
+  if (!host) return;
+  const shots = cockpit.timeline.shots;
+  if (!cockpit.storyShot || !shots.some((shot) => shot.i === cockpit.storyShot)) {
+    cockpit.storyShot = shots.length ? shots[0].i : 1;
+  }
 
-  list.querySelectorAll(".shot-card").forEach((card) => {
-    const shot = Number(card.dataset.shot);
-    card.querySelector(".save-shot").onclick = () => saveShotBeats(card, shot);
-    card.querySelector(".direct-shot").onclick = () => queueJob("director", [String(shot)]);
-  });
+  const rail = $("#c-rail");
+  if (rail) {
+    rail.innerHTML = shots.map((shot) => {
+      const beats = shot.beats || [];
+      const secs = beats.reduce((sum, beat) => sum + beat.wanted_secs, 0);
+      return `<button class="shot-chip${shot.i === cockpit.storyShot ? " on" : ""}"
+        data-shot="${shot.i}" title="${beats.length} beat${beats.length === 1 ? "" : "s"} · ${secs.toFixed(0)} s">
+        ${String(shot.i).padStart(2, "0")}
+      </button>`;
+    }).join("");
+    rail.querySelectorAll(".shot-chip").forEach((chip) => {
+      chip.onclick = () => {
+        cockpit.storyShot = Number(chip.dataset.shot);
+        renderStory();
+      };
+    });
+  }
+
+  const shot = shots.find((entry) => entry.i === cockpit.storyShot);
+  if (!shot) {
+    host.innerHTML = `<p class="sub">This part has no shots yet.</p>`;
+    return;
+  }
+  const beats = shot.beats || [];
+  const secs = beats.reduce((sum, beat) => sum + beat.wanted_secs, 0);
+  host.innerHTML = `<article class="shot-card enter" data-shot="${shot.i}">
+    <header>
+      <b>Shot ${String(shot.i).padStart(2, "0")}</b>
+      <span class="m">${beats.length} beat${beats.length === 1 ? "" : "s"} · ${escapeHtml(shot.camera || "static")} · ${secs.toFixed(1)} s</span>
+      <span class="status"></span>
+    </header>
+    ${beats.length
+      ? beats.map((beat) => `<label class="beat-row"><span class="beat-n">${beat.k + 1}</span>
+          <textarea class="beat-input" data-k="${beat.k}" rows="3">${escapeHtml(beat.text || "")}</textarea></label>`).join("")
+      : `<p class="sub">No beats yet — write them, or let the Director rewrite this shot.</p>`}
+    <div class="row">
+      <button class="ghost save-shot">Save beats</button>
+      <button class="ghost direct-shot">Director</button>
+    </div>
+  </article>`;
+
+  host.querySelector(".save-shot").onclick = () => saveShotBeats(host.querySelector(".shot-card"), shot.i);
+  host.querySelector(".direct-shot").onclick = () => queueJob("director", [`${String(shot.i).padStart(2, "0")}_all`]);
   $("#s-director").onclick = () => queueJob("director", ["all"]);
 }
 
@@ -469,6 +508,7 @@ function selectBeat(index) {
     video.load();
   }
   renderBeatPane();
+  if (cockpit.tab === "timeline") openSheet();
 }
 
 function renderBeatPane() {
@@ -571,14 +611,44 @@ function paintFindingsStrip() {
   const findings = data.findings || [];
   const checked = data.checked || 0;
   const errors = data.errors || 0;
-  if (!findings.length && !checked) { strip.hidden = true; strip.innerHTML = ""; return; }
-  strip.hidden = false;
+  if (!findings.length && !checked) {
+    strip.innerHTML = `<div class="pane-head"><span>Continuity</span>
+      <button class="chev" data-close="cont">✕</button></div>
+      <div class="pane-body"><p class="empty">Nothing checked yet — press Check continuity on the
+      Timeline tab, or let a Director run finish.</p></div>`;
+    wireSheet(strip, "cont");
+    return;
+  }
   const head = findings.length
     ? `Continuity · ${findings.length} finding${findings.length === 1 ? "" : "s"} across ${checked} checked beat${checked === 1 ? "" : "s"}${errors ? ` · ${errors} could not be judged` : ""}`
     : `Continuity · ${checked} beat${checked === 1 ? "" : "s"} checked, nothing contradicts${errors ? ` · ${errors} could not be judged` : ""}`;
-  strip.innerHTML = `<div class="cont-head">${head}</div>`
-    + findings.map((finding) => findingHtml(finding, true)).join("");
+  strip.innerHTML = `<div class="pane-head"><span>${escapeHtml(head)}</span>
+      <button class="chev" data-close="cont">✕</button></div>
+    <div class="pane-body">${findings.map((finding) => findingHtml(finding, true)).join("")}
+    </div>`;
+  wireSheet(strip, "cont");
   wireFindingLinks(strip);
+}
+
+function wireSheet(sheet, which) {
+  const close = sheet.querySelector("[data-close]");
+  if (close) close.onclick = () => closeSheet(which);
+}
+
+function openContinuity() {
+  $("#c-continuity").classList.add("open");
+  $("#s-scrim").classList.add("on");
+}
+
+function closeSheet(which) {
+  if (!which || which === "beat") {
+    $("#c-pane").classList.remove("open");
+    $("#c-scrim").classList.remove("on");
+  }
+  if (!which || which === "cont") {
+    $("#c-continuity").classList.remove("open");
+    $("#s-scrim").classList.remove("on");
+  }
 }
 
 async function refreshContinuity() {
@@ -755,11 +825,10 @@ function wire() {
     openProject(cockpit.projectId || current.id);
   };
 
-  $("#c-collapse").onclick = () => {
-    const pane = $("#c-pane");
-    pane.classList.toggle("closed");
-    $(".cockpit").classList.toggle("pane-closed", pane.classList.contains("closed"));
-  };
+  $("#c-collapse").onclick = () => closeSheet("beat");
+  $("#c-scrim").onclick = () => closeSheet("beat");
+  $("#s-continuity").onclick = () => openContinuity();
+  $("#s-scrim").onclick = () => closeSheet("cont");
 
   $("#c-tabs").querySelectorAll("button").forEach((button) => {
     button.onclick = () => showTab(button.dataset.tab);
@@ -775,6 +844,7 @@ function wire() {
       if (video.paused) video.play(); else video.pause();
       event.preventDefault();
     }
+    if (event.key === "Escape") closeSheet();
   });
 
   const drop = $("#drop");
