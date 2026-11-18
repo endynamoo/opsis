@@ -57,8 +57,11 @@ Remaining GPU debt, ordered by what would be learned first:
 3. **Keyframes and narration imports.** `keyframes.py` (torch/diffusers) and
    `narration.py` (chatterbox) defer their heavy imports into `main()` so they can be
    tested; those imports themselves have never run from these files.
-4. **Comfy shutdown policy.** `Comfy.stop()` kills the port owner. Decide whether that
-   happens per job or on idle, and measure what it costs to restart.
+4. **Comfy shutdown policy.** Decided, and documented in
+   [comfy-reliability.md](comfy-reliability.md): stopping still goes by the port owner
+   (a remembered handle cannot free a copy nobody owns), but the worker now keeps exactly
+   one instance - it adopts the server that answers and reaps the rest - and refuses to
+   start on a card another model holds. A death is recorded with its exit code.
 5. **The quant benchmark** (A/B/C/D in [models.md](models.md)): 4 vs 6 steps, Q3_K_M vs
    Q4_K_M, and TI2V-5B. One clip each, same keyframe and seed.
 

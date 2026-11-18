@@ -81,3 +81,57 @@ def spawn(cmd, *, cwd=None, log_path=None, env=None):
 def which(exe: str) -> str | None:
     """Resolved path of an executable, or None. Never spawns anything."""
     return shutil.which(exe)
+
+
+# -- who is on the machine ------------------------------------------------
+# The Comfy supervisor needs to tell its own server from a stray one, and to name
+# a process that is holding the card. These are read-only queries, but they are
+# still processes, so they live behind the same door as everything else.
+
+def processes() -> list[tuple[int, str]]:
+    """(pid, command line) for every process that has a command line."""
+    if not IS_WIN:
+        return []
+    script = ('Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | '
+              'ForEach-Object { "$($_.ProcessId)|$($_.CommandLine)" }')
+    result = run(["powershell", "-NoProfile", "-Command", script], check=False, timeout=60)
+    found = []
+    for line in (result.stdout or "").splitlines():
+        head, _, command = line.partition("|")
+        head = head.strip()
+        if head.isdigit():
+            found.append((int(head), command.strip()))
+    return found
+
+
+def port_owner(port: int) -> int | None:
+    """The pid listening on `port`, or None when nothing is.
+
+    netstat, not Get-NetTCPConnection: the cmdlet walks the whole CIM connection
+    table and measured 12.5 s on this box (17k sockets in TIME_WAIT at the time seen
+    during the investigation), where netstat answers in under 0.3 s. This runs on
+    every start and every stop, so the difference matters.
+    """
+    if not IS_WIN:
+        return None
+    result = run(["netstat", "-ano", "-p", "tcp"], check=False, timeout=30)
+    suffix = f":{int(port)}"
+    for line in (result.stdout or "").splitlines():
+        bits = line.split()
+        if len(bits) < 5 or bits[0].upper() != "TCP":
+            continue
+        if not bits[1].endswith(suffix) or bits[3].upper() != "LISTENING":
+            continue
+        if bits[4].isdigit():
+            return int(bits[4])
+    return None
+
+
+def kill_pid(pid: int) -> bool:
+    """Terminate one process. True when the kill was issued (it may be gone)."""
+    if not IS_WIN:
+        return False
+    result = run(["powershell", "-NoProfile", "-Command",
+                  f"Stop-Process -Id {int(pid)} -Force -EA SilentlyContinue"],
+                 check=False, timeout=60)
+    return result.returncode == 0
