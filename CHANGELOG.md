@@ -13,6 +13,11 @@ when that copy is stale.
 
 ### Added
 
+- **A review screen for the clips you just rendered.** The cockpit's *Review takes*
+  link opens `/review` for that part: every beat grouped by shot, every take that
+  exists in `takes.json` or `motion/`, a player for each, and one click to make a
+  take the one the film uses. No filesystem paths in the page; a part with no clips
+  says so instead of showing an empty screen.
 - **Continuity checking.** *Check continuity* reads a part's beats, pulls out what earlier
   chapters established — who is present, how they look, what they wear or carry, where a
   prop is, time of day, what someone knows — and flags the beats that contradict it. Each

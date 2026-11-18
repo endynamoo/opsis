@@ -126,10 +126,9 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Added**
 
+- **A review screen for the clips you just rendered.** The cockpit's *Review takes* link opens `/review` for that part: every beat grouped by shot, every take that exists in `takes.json` or `motion/`, a player for each, and one click to make a take the one the film uses. No filesystem paths in the page; a part with no clips says so instead of showing an empty screen.
 - **Continuity checking.** *Check continuity* reads a part's beats, pulls out what earlier chapters established — who is present, how they look, what they wear or carry, where a prop is, time of day, what someone knows — and flags the beats that contradict it. Each finding names the conflict, its severity and the earlier beat it came from; clicking the source selects that beat in the timeline. Findings never block an assemble or a render. The fact ledger lives in the project (`continuity/facts.json`), so re-running a part costs one model pass over its beats and never duplicates what it already knows.
 - The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
-- **A Director that rewrites beats.** Select shots, press *Rewrite beats*, and a local model rewrites them so each beat names the character and the action is his — no more camera directions on a lone body part. The previous `shots.json` is archived first, a shot it cannot fix keeps the beats it had, and the job says which shots it refused.
-- **Keyframes on a 2.4 GB quantised model.** The keyframe pass now loads the klein q4 GGUF (2.43 GB on disk, ~5 GB peak, ~8 s per frame at 832x464 on four steps) instead of the 14.9 GB bf16 weights that hung this machine; --gguf picks the route and the job record says which one ran.
 
 ### 0.1.1 - 2026-11-17
 
@@ -142,7 +141,8 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Added**
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
+- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
 
-*...and 22 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 23 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

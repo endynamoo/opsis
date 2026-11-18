@@ -311,6 +311,8 @@ function renderActions() {
     <button id="j-director">Rewrite beats</button>
     <button id="j-continuity">Check continuity</button>
     <button id="j-assemble">Assemble</button>
+    <a class="review-link"
+      href="/review?pid=${encodeURIComponent(cockpit.projectId)}&part_id=${encodeURIComponent(cockpit.partId)}">Review takes</a>
     <span class="pill" id="worker-pill">worker: ?</span>`;
   $("#j-motion").onclick = () => queueJob("motion");
   $("#j-keyframes").onclick = () => queueJob("keyframes");

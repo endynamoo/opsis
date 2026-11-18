@@ -11,11 +11,11 @@ import re
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, config as config_mod, continuity, ingest, jobs, ocr,
-               segment, store, takes, worker, workspace)
+               review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -220,6 +220,28 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return workspace.read_timeline(folder, part)
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/review")
+    def review_view(pid: str = "", part_id: str = ""):
+        """Every take of every beat on one screen, playable, with a switch."""
+        if not pid or not part_id:
+            raise HTTPException(422, "give pid and part_id")
+        project = _load(pid)
+        part = next((p for p in project.data.get("parts", []) if p["id"] == part_id), None)
+        if part is None:
+            raise HTTPException(404, "no such part")
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            return HTMLResponse(review.page(
+                project, part,
+                note="No workspace attached to this part — attach one from the project view."))
+        try:
+            timeline = workspace.read_timeline(folder, part)
+        except FileNotFoundError:
+            return HTMLResponse(review.page(
+                project, part,
+                note="This workspace has no shots.json — it is not a part workspace."))
+        return HTMLResponse(review.page(project, part, timeline))
 
     @app.post("/api/projects/{pid}/parts/{part_id}/takes/current")
     def set_current_take(pid: str, part_id: str, shot: int = Form(...),
