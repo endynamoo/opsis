@@ -243,7 +243,7 @@ function targetOf(entry) {
   return `${String(entry.shot.i).padStart(2, "0")}_${entry.beat.k}`;
 }
 
-async function openCockpit(projectId, partId) {
+async function openCockpit(projectId, partId, tab) {
   const timeline = await api(`/api/projects/${projectId}/parts/${partId}/timeline`);
   if (!current || current.id !== projectId) current = await api(`/api/projects/${projectId}`);
   Object.assign(cockpit, {
@@ -251,7 +251,7 @@ async function openCockpit(projectId, partId) {
     selected: 0, anchor: 0, selection: new Set([0]), jobs: [],
   });
   show("#cockpit");
-  setHash(`#/p/${projectId}/c/${partId}`);
+  setHash(`#/p/${projectId}/c/${partId}/${tab || "story"}`);
 
   $("#c-title").textContent = `${current.title} — ${timeline.part.chapter} ${timeline.part.label || ""}`;
   $("#c-meta").textContent = [
@@ -263,14 +263,117 @@ async function openCockpit(projectId, partId) {
     timeline.film ? `film ${Math.round(timeline.film.bytes / 1048576)} MB` : "not assembled yet",
   ].filter(Boolean).join(" · ");
 
-  renderTimeline();
-  renderActions();
+  renderStage("timeline", renderTimeline);
+  renderStage("actions", renderActions);
+  renderStage("story", renderStory);
+  renderStage("film", renderFilm);
+  renderStage("tabs", () => showTab(tab || "story"));
   selectBeat(0);
   await refreshJobs();
   await refreshContinuity();
   await refreshWorker();
   startPolling();
 }
+
+const TABS = ["story", "timeline", "takes", "film"];
+
+function renderStage(name, fn) {
+  try {
+    fn();
+  } catch (error) {
+    console.error(`opsis: ${name} failed:`, error.message, error.stack);
+    throw error;
+  }
+}
+
+function showTab(name) {
+  if (!TABS.includes(name)) name = "story";
+  cockpit.tab = name;
+  TABS.forEach((tab) => {
+    $(`#tab-${tab}`).hidden = tab !== name;
+    const button = $(`#c-tabs button[data-tab="${tab}"]`);
+    if (button) button.classList.toggle("on", tab === name);
+  });
+  if (name === "takes") {
+    const frame = $("#c-takes");
+    const want = `/review?pid=${encodeURIComponent(cockpit.projectId)}`
+      + `&part_id=${encodeURIComponent(cockpit.partId)}`;
+    if (!frame.src || !frame.src.endsWith(want)) frame.src = want;
+  }
+  setHash(`#/p/${cockpit.projectId}/c/${cockpit.partId}/${name}`);
+}
+
+/* ------------------------------------------------------------------ story */
+function renderStory() {
+  const list = $("#c-shots");
+  if (!list) return;
+  list.innerHTML = cockpit.timeline.shots.map((shot) => {
+    const beats = shot.beats || [];
+    const inputs = beats.map((beat) => `<textarea class="beat-input" data-k="${beat.k}" rows="2">${escapeHtml(beat.text || "")}</textarea>`).join("");
+    return `<article class="shot-card" data-shot="${shot.i}">
+      <header>
+        <b>Shot ${String(shot.i).padStart(2, "0")}</b>
+        <span class="m">${beats.length} beat${beats.length === 1 ? "" : "s"} · ${escapeHtml(shot.camera || "static")} · ${beats.reduce((sum, beat) => sum + beat.wanted_secs, 0).toFixed(1)} s</span>
+        <span class="status"></span>
+      </header>
+      ${beats.length
+        ? inputs
+        : `<p class="sub">No beats yet — write them, or rewrite this shot with the Director.</p>`}
+      <div class="row">
+        <button class="ghost save-shot">Save beats</button>
+        <button class="ghost direct-shot">Director</button>
+      </div>
+    </article>`;
+  }).join("");
+
+  list.querySelectorAll(".shot-card").forEach((card) => {
+    const shot = Number(card.dataset.shot);
+    card.querySelector(".save-shot").onclick = () => saveShotBeats(card, shot);
+    card.querySelector(".direct-shot").onclick = () => queueJob("director", [String(shot)]);
+  });
+  $("#s-director").onclick = () => queueJob("director", ["all"]);
+}
+
+async function saveShotBeats(card, shot) {
+  const status = card.querySelector(".status");
+  const beats = [...card.querySelectorAll(".beat-input")]
+    .map((el) => el.value.trim()).filter(Boolean);
+  if (!beats.length) {
+    say(status, "a shot needs at least one beat", "bad");
+    return;
+  }
+  say(status, "saving…");
+  try {
+    const body = await api(
+      `/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/shots/${shot}/beats`,
+      { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(beats) });
+    const artifacts = body.artifacts || {};
+    const stale = (artifacts.frames || []).length + (artifacts.clips || []).length;
+    say(status, `saved${stale ? ` — ${stale} frame(s)/clip(s) now predate it` : ""}`, "ok");
+  } catch (err) {
+    say(status, err.message, "bad");
+  }
+}
+
+/* ------------------------------------------------------------------- film */
+function renderFilm() {
+  const host = $("#c-film");
+  if (!host) return;
+  const { timeline, projectId, partId } = cockpit;
+  const film = timeline.film;
+  host.innerHTML = `
+    <div class="film-head">
+      <button id="f-assemble" class="primary">Assemble the film</button>
+      <span id="f-status" class="status"></span>
+    </div>
+    ${film ? `<video controls preload="metadata"
+        src="${mediaUrl(projectId, partId, film.name)}"></video>
+      <p class="sub">${escapeHtml(film.name)} · ${(film.bytes / 1048576).toFixed(1)} MB</p>`
+      : `<p class="sub">No film yet. Every beat needs a take before assembling.</p>`}`;
+  $("#f-assemble").onclick = () => queueJob("assemble", [partId]);
+}
+
 
 function renderTimeline() {
   const { timeline } = cockpit;
@@ -310,10 +413,7 @@ function renderActions() {
     <button id="j-voice">Voice</button>
     <button id="j-director">Rewrite beats</button>
     <button id="j-continuity">Check continuity</button>
-    <button id="j-assemble">Assemble</button>
-    <a class="review-link"
-      href="/review?pid=${encodeURIComponent(cockpit.projectId)}&part_id=${encodeURIComponent(cockpit.partId)}">Review takes</a>
-    <span class="pill" id="worker-pill">worker: ?</span>`;
+    <button id="j-assemble">Assemble</button>`;
   $("#j-motion").onclick = () => queueJob("motion");
   $("#j-keyframes").onclick = () => queueJob("keyframes");
   $("#j-voice").onclick = () => queueJob("voice");
@@ -391,14 +491,6 @@ function renderBeatPane() {
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
     ${job ? `<div class="kv">last job<b class="job-${job.state}">${job.kind} · ${job.state}</b></div>` : ""}
     <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>
-    <div class="beat-edit">
-      <div class="cont-head">Beats <span class="hint">— write them yourself, no model</span></div>
-      ${entry.shot.beats.map((b) => `<textarea class="beat-input" data-k="${b.k}" rows="2">${escapeHtml(b.text || "")}</textarea>`).join("")}
-      <div class="row">
-        <button id="beats-save" class="ghost">Save beats</button>
-        <span id="beats-status" class="status"></span>
-      </div>
-    </div>
     ${findings.length ? `<div class="cont-block"><div class="cont-head">Continuity</div>
       ${findings.map((finding) => findingHtml(finding)).join("")}</div>` : ""}`;
 
@@ -409,35 +501,6 @@ function renderBeatPane() {
     });
   }
   wireFindingLinks($("#c-pane-body"));
-  const save = $("#beats-save");
-  if (save) save.onclick = () => saveBeats(entry);
-}
-
-async function saveBeats(entry) {
-  const status = $("#beats-status");
-  const beats = [...document.querySelectorAll(".beat-input")]
-    .map((el) => el.value.trim())
-    .filter(Boolean);
-  if (!beats.length) {
-    say(status, "a shot needs at least one beat", "bad");
-    return;
-  }
-  say(status, "saving…");
-  try {
-    const body = await api(
-      `/api/projects/${cockpit.project}/parts/${cockpit.part}/shots/${entry.shot.i}/beats`,
-      { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(beats) }
-    );
-    const stale = (body.artifacts || {});
-    const note = (stale.frames || []).length || (stale.clips || []).length
-      ? ` — ${(stale.frames || []).length} keyframe(s) and ${(stale.clips || []).length} clip(s) now predate these beats`
-      : "";
-    say(status, `saved ${body.beats.length} beat(s)${note}`, "ok");
-    await openCockpit(cockpit.project, cockpit.part);
-  } catch (err) {
-    say(status, err.message, "bad");
-  }
 }
 
 /* ----------------------------------------------------------- continuity */
@@ -657,17 +720,27 @@ function stepBeat(delta) {
 }
 
 /* ------------------------------------------------------------------ route */
-/* #/  |  #/p/<project>  |  #/p/<project>/c/<part> — a refresh lands where you were. */
+/* #/  |  #/p/<project>  |  #/p/<project>/c/<part>/<tab> — a refresh lands where you were. */
 function setHash(hash) {
   if (location.hash !== hash) history.replaceState(null, "", hash);
 }
 
 function route() {
   const path = location.hash.replace(/^#/, "");
-  const match = path.match(/^\/p\/([^/]+)(?:\/c\/([^/]+))?$/);
+  const match = path.match(/^\/p\/([^/]+)(?:\/c\/([^/]+)(?:\/([a-z]+))?)?$/);
+  window.__opsis_route = path;
   if (!match) { show("#launcher"); loadProjects(); return; }
-  if (match[2]) openCockpit(match[1], match[2]);
-  else openProject(match[1]);
+  window.__opsis_match = match.slice(1);
+  if (match[2]) {
+    openCockpit(match[1], match[2], match[3]).catch((error) => {
+      window.__opsis_error = String(error && error.message || error);
+      console.error("opsis: cockpit failed:", error && error.message, error && error.stack);
+      const meta = document.querySelector("#c-meta");
+      if (meta) meta.textContent = `could not open this part: ${error && error.message}`;
+    });
+  } else {
+    openProject(match[1]).catch((error) => console.error("opsis: project failed:", error));
+  }
 }
 
 /* ------------------------------------------------------------------ wire */
@@ -687,6 +760,10 @@ function wire() {
     pane.classList.toggle("closed");
     $(".cockpit").classList.toggle("pane-closed", pane.classList.contains("closed"));
   };
+
+  $("#c-tabs").querySelectorAll("button").forEach((button) => {
+    button.onclick = () => showTab(button.dataset.tab);
+  });
 
   document.addEventListener("keydown", (event) => {
     if ($("#cockpit").hidden) return;
@@ -725,4 +802,11 @@ function wire() {
 wire();
 loadHealth();
 window.addEventListener("hashchange", route);
+// A rejected promise used to leave the screen blank with no clue; say it out loud.
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason || {};
+  console.error("opsis:", reason.message || reason);
+  const status = document.querySelector("#c-meta, #status");
+  if (status) status.textContent = `failed: ${reason.message || reason}`;
+});
 route();

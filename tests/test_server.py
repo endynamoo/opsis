@@ -31,6 +31,15 @@ class ServerTest(unittest.TestCase):
         self.assertIn("faraday_root", body["paths"])
         self.assertIn(body["ocr"], ("windows", "none"))
 
+    def test_the_app_assets_are_never_cached(self):
+        """A local app must not show last night's UI after a restart."""
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("no-store", page.headers.get("cache-control", ""))
+        script = self.client.get("/web/app.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("no-store", script.headers.get("cache-control", ""))
+
     # -- manual beats -------------------------------------------------
     def _workspace(self, title="Faraday"):
         body = self.client.post("/api/projects", data={

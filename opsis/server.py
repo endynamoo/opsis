@@ -348,11 +348,25 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         return FileResponse(candidate)
 
     if WEB_DIR.exists():
-        app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
+        class _FreshStatic(StaticFiles):
+            """No caching for the app's own assets.
+
+            A local app updates when its files change; a cached index.html or app.js
+            is how you end up looking at last night's UI after a restart.
+            """
+
+            async def get_response(self, path, scope):
+                response = await super().get_response(path, scope)
+                response.headers["cache-control"] = "no-store"
+                return response
+
+        app.mount("/web", _FreshStatic(directory=str(WEB_DIR)), name="web")
 
         @app.get("/")
         def index():
-            return FileResponse(WEB_DIR / "index.html")
+            response = FileResponse(WEB_DIR / "index.html")
+            response.headers["cache-control"] = "no-store"
+            return response
 
     def _load(pid: str) -> store.Project:
         try:
