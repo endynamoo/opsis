@@ -8,8 +8,13 @@
 <body>
 <header class="bar">
   <div class="brand"><span class="mark">ὄ</span> Opsis</div>
-  <div class="health" id="health">checking…</div>
+  <button class="engine" id="engine-pill" title="what the render engine is doing">
+    <span class="dot"></span><span class="state">checking…</span><span class="note"></span>
+  </button>
 </header>
+
+<div class="sheet-scrim" id="e-scrim"></div>
+<aside class="pane" id="engine-sheet"></aside>
 
 <main id="launcher">
   <section class="panel new">
@@ -124,13 +129,18 @@
       <div class="story-head">
         <p class="sub">What happens in each shot, in words. Write them yourself or let the
           Director rewrite them from the book; nothing renders until you say so.</p>
-        <button id="s-director">Rewrite every shot with the Director</button>
-        <span id="s-status" class="status"></span>
+        <div class="story-tools">
+          <button id="s-continuity" class="ghost">Continuity</button>
+          <button id="s-director">Rewrite every shot</button>
+          <span id="s-status" class="status"></span>
+        </div>
       </div>
       <div class="story-grid">
+        <div id="c-rail" class="story-rail"></div>
         <div id="c-shots" class="story-shots"></div>
-        <aside id="c-continuity" class="story-side"></aside>
       </div>
+      <div class="sheet-scrim" id="s-scrim"></div>
+      <aside class="pane" id="c-continuity"></aside>
     </section>
 
     <section class="ctab" id="tab-timeline" hidden>
@@ -141,10 +151,11 @@
           <div class="timeline" id="c-timeline"></div>
           <div class="jobs" id="c-jobs"></div>
         </div>
+        <div class="sheet-scrim" id="c-scrim"></div>
         <aside class="pane" id="c-pane">
           <div class="pane-head">
             <span id="c-pane-title">Beat</span>
-            <button id="c-collapse" class="chev" title="collapse">‹</button>
+            <button id="c-collapse" class="chev" title="close (Esc)">✕</button>
           </div>
           <div class="pane-body" id="c-pane-body"></div>
         </aside>

@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, beats as beats_mod, config as config_mod, continuity,
-               ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
+               engine, ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -66,6 +66,14 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             "ocr": ocr.backend_name(),
             "paths": cfg.health(),
         }
+
+    @app.get("/api/engine")
+    def engine_status():
+        """What the render engine is doing, for the status pill.
+
+        Measured, not inferred: worker heartbeat, listening ports, the job record.
+        """
+        return engine.status(cfg)
 
     # ---------------------------------------------------------- projects
     @app.get("/api/projects")

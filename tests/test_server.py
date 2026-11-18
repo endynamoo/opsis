@@ -31,6 +31,20 @@ class ServerTest(unittest.TestCase):
         self.assertIn("faraday_root", body["paths"])
         self.assertIn(body["ocr"], ("windows", "none"))
 
+    def test_the_cockpit_is_four_tabs_that_cannot_overflow(self):
+        """One job per tab, and the window never scrolls as a page.
+
+        The second assertion is the regression that cost an hour: an author `display`
+        rule beats the UA [hidden] rule, so hidden views kept their height and pushed
+        the cockpit off the bottom of the window.
+        """
+        page = self.client.get("/").text
+        for tab in ("tab-story", "tab-timeline", "tab-takes", "tab-film"):
+            self.assertIn(tab, page)
+        css = self.client.get("/web/style.css").text
+        self.assertIn("[hidden]{display:none", css.replace(" ", ""))
+        self.assertIn("overflow:hidden", css.replace(" ", ""))
+
     def test_the_app_assets_are_never_cached(self):
         """A local app must not show last night's UI after a restart."""
         page = self.client.get("/")

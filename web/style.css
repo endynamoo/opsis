@@ -4,6 +4,10 @@
   --acc:#8fb7ff; --warm:#ffb86b; --bad:#ff8080; --ok:#7fe0a8;
 }
 *{box-sizing:border-box}
+/* Author display rules beat the UA [hidden] rule, so a hidden main still took space
+   and pushed the cockpit into the bottom third of the window. */
+[hidden]{display:none !important}
+
 html,body{margin:0;background:var(--bg);color:var(--ink);
   font:13.5px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
 .bar{display:flex;align-items:center;gap:16px;padding:12px 20px;
@@ -14,8 +18,14 @@ html,body{margin:0;background:var(--bg);color:var(--ink);
 .health .pill{border:1px solid var(--line2);border-radius:20px;padding:2px 9px}
 .health .pill.bad{border-color:#5b2b2b;color:var(--bad)}
 
-main{max-width:1080px;margin:0 auto;padding:22px 20px 60px;display:grid;
-  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+/* The window has a height: the app fills it and never scrolls as a page. Anything
+   long scrolls inside its own frame, so a tab is always one screen. */
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+.bar{flex:0 0 auto}
+main{flex:1 1 auto;min-height:0;overflow:auto;width:100%;max-width:1180px;margin:0 auto;
+  padding:14px 20px 18px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+main.single{overflow:hidden;padding:10px 14px 12px}
 @media (max-width:900px){main{grid-template-columns:1fr}}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 16px 18px}
@@ -77,9 +87,8 @@ main.single{grid-template-columns:1fr}
   font-size:12px;background:#0e131a}
 .ctxbar a.review-link:hover{border-color:var(--acc)}
 
-.cockpit{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px}
-.cockpit.pane-closed{grid-template-columns:minmax(0,1fr) 46px}
-@media (max-width:900px){.cockpit{grid-template-columns:1fr}}
+.cockpit{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;height:100%;
+  position:relative;min-height:0}
 
 .stage{min-width:0;display:flex;flex-direction:column;gap:10px}
 #c-video{width:100%;max-height:340px;background:#05070a;border:1px solid var(--line);
@@ -101,17 +110,20 @@ main.single{grid-template-columns:1fr}
 .tl-beat.missing .lbl{color:var(--warm)}
 .tl-shot-sep{position:absolute;top:0;bottom:0;width:1px;background:#3a465c;z-index:3}
 
-.pane{border:1px solid var(--line);border-radius:8px;background:#12161e;display:flex;
-  flex-direction:column;min-width:0}
-.pane-head{display:flex;align-items:center;gap:8px;padding:8px 10px;
+/* Beat details are a sheet, not a column: they slide over the timeline and go away. */
+.pane{position:absolute;top:0;right:0;bottom:0;width:340px;max-width:92vw;
+  border-left:1px solid var(--line2);background:#12161e;display:flex;flex-direction:column;
+  border-radius:0;box-shadow:-16px 0 40px #00000080;z-index:20;
+  transform:translateX(105%);transition:transform .22s cubic-bezier(.22,.8,.3,1)}
+.pane.open{transform:none}
+.pane-head{display:flex;align-items:center;gap:8px;padding:9px 12px;
   border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:#cfd7e3}
 .pane-head .chev{margin-left:auto;background:transparent;border:0;color:var(--dim);
-  padding:2px 4px;cursor:pointer}
-.pane.closed{width:46px}
-.pane.closed .pane-head{padding:8px 0;justify-content:center}
-.pane.closed #c-pane-title,.pane.closed #c-collapse{display:none}
-.pane-body{padding:8px 0;overflow:auto;font-size:12px}
-.pane.closed .pane-body{display:none}
+  padding:2px 6px;cursor:pointer;font-size:14px}
+.pane-body{padding:8px 0;overflow:auto;font-size:12px;flex:1 1 auto}
+.sheet-scrim{position:absolute;inset:0;background:#06080bcc;opacity:0;pointer-events:none;
+  transition:opacity .22s ease;z-index:19}
+.sheet-scrim.on{opacity:1;pointer-events:auto}
 .kv{display:flex;gap:8px;padding:3px 10px;color:#aab3c0;white-space:nowrap;overflow:hidden}
 .kv b{margin-left:auto;color:#e7e9ee;font-weight:600}
 .kv b.warn{color:var(--bad)}
@@ -129,7 +141,9 @@ td.act button{padding:3px 8px;font-size:11px}
 
 /* ------------------------------------------------------------ job state */
 .pill.good{border-color:#2f6b4b;color:#9fe8c0}
-.jobs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;min-height:0}
+.jobs{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;margin:0;min-height:0;
+  flex:0 0 auto;padding-bottom:2px}
+.stage{min-height:0;overflow:hidden}
 .job-chip{font-size:10.5px;padding:2px 7px;border-radius:10px;border:1px solid var(--line2);
   color:#aab3c0;background:#12161d}
 .job-chip.job-queued{border-color:#7a5a2c;color:#ffd7a3;background:#221a10}
@@ -254,11 +268,24 @@ details.director .actions{margin-top:4px}
   padding:7px 14px;font:inherit;font-size:13px;cursor:pointer;border-radius:0}
 .ctabs button:hover{color:var(--fg)}
 .ctabs button.on{color:var(--fg);border-bottom-color:var(--accent)}
-.story-head{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
-.story-head .sub{margin:0}
-.story-grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
-.story-shots{display:grid;gap:10px;max-height:calc(100vh - 260px);overflow:auto;padding-right:4px}
-.story-side{max-height:calc(100vh - 260px);overflow:auto}
+.story-head{display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.story-head .sub{margin:0;flex:1 1 240px;min-width:0}
+.story-tools{display:flex;gap:8px;align-items:center;margin-left:auto}
+.story-grid{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;
+  align-items:stretch;flex:1 1 auto;min-height:0}
+.story-rail{overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;
+  align-content:start;padding-right:2px}
+.shot-chip{width:100%;padding:5px 0;border:1px solid var(--line);border-radius:5px;
+  background:#11161e;color:var(--ink);font:inherit;font-size:11.5px;cursor:pointer;
+  text-align:center;font-variant-numeric:tabular-nums}
+.shot-chip:hover{border-color:var(--line2);color:var(--ink)}
+.shot-chip.on{border-color:var(--acc);background:#161f2c;color:var(--ink)}
+.shot-chip.on b{color:var(--acc)}
+.story-shots{overflow:auto;min-height:0;padding-right:4px}
+.story-side{overflow:auto;min-height:0}
+.beat-row{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px}
+.beat-n{color:var(--dim2);font-size:11px;padding-top:7px;width:12px;flex:0 0 auto}
+.beat-row textarea{flex:1 1 auto;margin:0;resize:vertical;min-height:64px}
 .shot-card{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#11161e}
 .shot-card header{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
 .shot-card header b{color:var(--accent)}
@@ -269,3 +296,67 @@ details.director .actions{margin-top:4px}
   border-radius:8px;background:#0d1219}
 .film-head{display:flex;gap:10px;align-items:center;margin-bottom:10px}
 .film video{width:100%;max-width:920px;display:block;border-radius:8px;background:#000}
+
+/* Tab changes animate so the screen feels continuous rather than swapped. */
+.ctab{height:100%;min-height:0;display:flex;flex-direction:column;position:relative}
+.ctab[hidden]{display:none}
+.ctab.enter{animation:tabin .18s cubic-bezier(.22,.8,.3,1)}
+@keyframes tabin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .ctab.enter{animation:none}
+  .pane{transition:none}
+  .sheet-scrim{transition:none}
+}
+
+/* Short windows (a 574 px-tall client) are the normal case: keep one shot on screen. */
+#c-video{max-height:min(34vh,320px)}
+.tl-lane{height:44px}
+@media (max-height:720px){
+  .cockpit-head{margin-bottom:6px}
+  .cockpit-head h2{font-size:14px}
+  .ctabs{margin:6px 0 8px}
+  .story-head .sub{display:none}
+  .shot-card{padding:7px 9px}
+  .beat-row textarea{min-height:52px}
+}
+
+/* Height chain: the panel fills the window, the tab fills the panel, and only the
+   list inside a tab scrolls. Without this a short window clips content that cannot
+   be reached, which is worse than a scrollbar. */
+main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-height:0}
+.panel.wide > .cockpit-head{flex:0 0 auto}
+.panel.wide > .ctabs{flex:0 0 auto}
+.ctab{flex:1 1 auto;min-height:0}
+
+/* The engine pill: one place that answers "is it doing anything?". */
+.engine{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:5px 12px;
+  border:1px solid var(--line2);border-radius:20px;background:#131822;color:var(--ink);
+  font:inherit;font-size:12px;cursor:pointer}
+.engine:hover{border-color:var(--acc)}
+.engine .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);flex:0 0 auto}
+.engine .state{font-weight:600}
+.engine .note{color:var(--dim);font-size:11.5px;max-width:52ch;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.engine[data-state="working"] .dot{background:var(--acc);box-shadow:0 0 0 3px #8fb7ff33;
+  animation:pulse 1.6s ease-in-out infinite}
+.engine[data-state="idle"] .dot{background:var(--ok)}
+.engine[data-state="unloaded"] .dot{background:var(--dim)}
+.engine[data-state="error"] .dot{background:var(--bad)}
+.engine[data-state="error"]{border-color:#5b2b2b}
+.engine[data-state="offline"] .dot{background:#6b5b2c}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.engine[data-state="working"] .dot{animation:none}}
+
+/* More air: the window is small, so spacing carries the hierarchy instead of boxes. */
+.panel{padding:18px 18px 20px}
+.panel h2{font-size:16px;letter-spacing:.01em}
+button,.ghost{padding:7px 13px;font-size:12.5px;border-radius:7px}
+button.primary{padding:8px 16px}
+.kv{padding:5px 12px}
+.pane-head{padding:11px 13px}
+.pane-body{font-size:12.5px}
+.ctabs button{padding:9px 16px;font-size:13px}
+.shot-chip{padding:7px 0;font-size:12px}
+.beat-row{margin-bottom:9px}
+#engine-sheet{z-index:60}
+#e-scrim{z-index:59}
