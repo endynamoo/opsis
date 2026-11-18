@@ -86,6 +86,13 @@ when that copy is stale.
 
 ### Fixed
 
+- **ComfyUI no longer disappears in the middle of a render without a word.** A motion
+  job used to die with "Comfy stopped answering" and nothing to explain it. The worker
+  now keeps exactly one ComfyUI: it takes over the one already running, clears away any
+  leftover copies, waits for the server to actually answer before submitting, and writes
+  the exit code and the last log lines into the job when it goes. If something else
+  (the storyboard lane, a keyframe render) is holding the card, the job stops at once
+  and names what is holding it instead of starting a render that cannot fit.
 - A render whose ComfyUI disappears now says "Comfy stopped answering" instead of
   surfacing a raw connection error.
 - Comfy starts without blocking the request, its checkout is found, and the heartbeat is retried.
