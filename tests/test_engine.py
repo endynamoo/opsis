@@ -78,11 +78,14 @@ class EngineStatusTest(unittest.TestCase):
         claimed = jobs.claim(self.project.dir, "box-4242") if jobs.create(
             self.project.dir, "motion", ["01_0"], part_id="ch00-p1") else None
         jobs.finish(self.project.dir, claimed, "failed", "boom")
-        # Rewrite the finish time to be well outside the memory window.
+        # Rewrite the finish time to be well outside the memory window. A real
+        # finish writes "ended" and nothing else, so this is the shape that has
+        # to expire.
         old = self.now - timedelta(seconds=engine.ERROR_MEMORY_SECONDS + 60)
         raw = jobs.load(self.project.dir, claimed["id"])
-        raw["finished"] = old.isoformat(timespec="seconds")
-        raw["updated"] = old.isoformat(timespec="seconds")
+        raw["ended"] = old.isoformat(timespec="seconds")
+        raw.pop("finished", None)
+        raw.pop("updated", None)
         jobs._write(self.project.dir, raw)
 
         self.assertEqual(engine.status(self.cfg, now=self.now, probe=lambda port: False)["state"], "unloaded")

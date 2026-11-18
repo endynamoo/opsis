@@ -46,7 +46,9 @@ class WebAssetsTest(unittest.TestCase):
         js = (WEB / "app.js").read_text(encoding="utf-8")
         for element in ("look-subject", "look-identity", "look-style", "look-save"):
             self.assertIn(f'id="{element}"', html)
-        self.assertIn("Rewrite beats", js)
+        # The rewrite belongs on the Story tab, where the words are.
+        self.assertIn("Rewrite every shot", html)
+        self.assertIn("director", js)
         self.assertIn("/look", js)
 
     def test_the_continuity_surface_exists(self):

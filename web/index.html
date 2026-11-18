@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Opsis</title>
+<link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
@@ -110,12 +111,11 @@
 <main id="cockpit" hidden class="single">
   <section class="panel wide">
     <div class="cockpit-head">
-      <button id="c-back" class="ghost">← project</button>
-      <div>
+      <button id="c-back" class="ghost back" title="back to the project">← project</button>
+      <div class="titles">
         <h2 id="c-title"></h2>
         <p class="sub" id="c-meta"></p>
       </div>
-      <span class="pill" id="worker-pill">worker: ?</span>
     </div>
 
     <nav class="ctabs" id="c-tabs">
@@ -144,12 +144,20 @@
     </section>
 
     <section class="ctab" id="tab-timeline" hidden>
-      <div class="ctxbar" id="c-actions"></div>
+      <div class="toolbar" id="c-actions"></div>
+      <div class="beatbar">
+        <span class="beatbar-id" id="c-beat-id">nothing selected</span>
+        <span class="beatbar-line" id="c-beat-line">click a beat to select it</span>
+        <button id="c-details" class="mini" disabled>takes</button>
+      </div>
       <div class="cockpit">
         <div class="stage">
-          <video id="c-video" controls preload="metadata"></video>
+          <div class="player">
+            <video id="c-video" controls preload="metadata"></video>
+            <p class="player-empty" id="c-empty" hidden></p>
+          </div>
           <div class="timeline" id="c-timeline"></div>
-          <div class="jobs" id="c-jobs"></div>
+          <div class="jobline" id="c-jobs"></div>
         </div>
         <div class="sheet-scrim" id="c-scrim"></div>
         <aside class="pane" id="c-pane">
