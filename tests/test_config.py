@@ -51,7 +51,7 @@ class ConfigTest(unittest.TestCase):
         cfg = config.load(self.cfg_path)
         self.assertEqual(cfg.motion["quant"], "Q3_K_M")
         self.assertEqual(cfg.motion["steps"], 4)
-        self.assertEqual(cfg.motion["blocks_to_swap"], 20)
+        self.assertEqual(cfg.motion["blocks_to_swap"], 30)
 
     def test_motion_settings_roundtrip(self):
         cfg = config.load(self.cfg_path, motion={"quant": "Q4_K_M", "frames": 97})

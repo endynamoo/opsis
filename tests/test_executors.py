@@ -338,7 +338,7 @@ class MotionExecutorTest(unittest.TestCase):
                          transcode=lambda s, d: Path(d).write_bytes(b"x"))
         graph = fake.submitted[0]
         self.assertIn("Q3_K_M", graph["1"]["inputs"]["model"])
-        self.assertEqual(graph["3"]["inputs"]["blocks_to_swap"], 20)
+        self.assertEqual(graph["3"]["inputs"]["blocks_to_swap"], 30)
         self.assertEqual(graph["13"]["inputs"]["steps"], 4)
 
 

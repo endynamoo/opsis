@@ -40,7 +40,8 @@ DEFAULT_PATHS = {
 DEFAULT_MOTION = {
     "quant": "Q3_K_M",
     "steps": 4,
-    "blocks_to_swap": 20,
+    "blocks_to_swap": 30,   # 20 fitted on paper and died at sampling start twice;
+                            # 30 peaks near 13.5 GB and has rendered four beats running
     "frames": 0,          # 0 = derive the length from the beat
     # ComfyUI is not started below this much free VRAM: a motion beat reserved
     # 10.06 GB on this card, so anything less means something else is resident.
