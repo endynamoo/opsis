@@ -15,7 +15,10 @@ DEFAULT_PART_SIZE = 13
 
 DEFAULT_PATHS = {
     "faraday_root": r"C:\Apps\FaradayFilm",
+    # comfy_root is the directory (main.py is in it or in ComfyUI/ under it);
+    # config.json may spell it comfy_dir instead - both are accepted.
     "comfy_root": r"C:\Apps\FaradayFilm\comfy",
+    "comfy_url": "http://127.0.0.1:8188",
     "comfy_python": r"C:\Apps\FaradayFilm\comfy\.venv\Scripts\python.exe",
     "klein_python": (
         r"C:\Users\corte\AppData\Local\Temp\opencode\klein-spike\.venv\Scripts\python.exe"
@@ -39,6 +42,9 @@ DEFAULT_MOTION = {
     "steps": 4,
     "blocks_to_swap": 20,
     "frames": 0,          # 0 = derive the length from the beat
+    # ComfyUI is not started below this much free VRAM: a motion beat reserved
+    # 10.06 GB on this card, so anything less means something else is resident.
+    "min_free_mb": 10240,
 }
 
 EXE_KEYS = {"comfy_python", "klein_python", "chatter_python", "llama_server"}
@@ -52,12 +58,23 @@ def default_data_dir() -> Path:
     return Path(local) / APP_NAME if local else Path.home() / "AppData" / "Local" / APP_NAME
 
 
+def _as_path_value(value):
+    """A URL stays a string; everything else is a filesystem path.
+
+    `paths` holds both (services are configured by URL, interpreters by path), so
+    the distinction has to survive the coercion to Path.
+    """
+    if isinstance(value, str) and "://" in value:
+        return value
+    return Path(value)
+
+
 class Config:
-    def __init__(self, data_dir: Path, paths: dict[str, Path], part_size: int = DEFAULT_PART_SIZE,
+    def __init__(self, data_dir: Path, paths: dict, part_size: int = DEFAULT_PART_SIZE,
                  config_path: Path | None = None, motion: dict | None = None,
                  hotswap: bool = True):
         self.data_dir = Path(data_dir)
-        self.paths = {k: Path(v) for k, v in paths.items()}
+        self.paths = {k: _as_path_value(v) for k, v in paths.items()}
         self.part_size = int(part_size)
         self.motion = {**DEFAULT_MOTION, **(motion or {})}
         # Only the model a job needs stays on the card; see opsis/hotswap.py.
@@ -96,6 +113,9 @@ class Config:
     def health(self) -> dict:
         report = {}
         for key, path in self.paths.items():
+            if isinstance(path, str):      # a service URL, not a file to look for
+                report[key] = {"ok": True, "path": path, "detail": ""}
+                continue
             try:
                 ok = path.exists()
                 detail = "" if ok else f"missing: {path}"
