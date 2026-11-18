@@ -19,12 +19,67 @@ from pathlib import Path
 from . import jobs
 
 HEARTBEAT = "worker.json"
+LOCK = "worker.lock"
 STOP_FILE = "worker.stop"
 HEARTBEAT_STALE_SECONDS = 20
 
 
 def heartbeat_path(data_dir: Path) -> Path:
     return Path(data_dir) / HEARTBEAT
+
+
+_LOCK_HANDLE = None
+
+
+def claim_single_instance(cfg) -> bool:
+    """Become the machine's only worker; False when another one already is.
+
+    The lock is held by an open handle, so the OS releases it when this process dies -
+    no stale-pid guessing. Two workers must never coexist: with hotswap on, one job
+    stops ComfyUI to free the card while the other is rendering on it.
+    """
+    global _LOCK_HANDLE
+    path = Path(cfg.data_dir) / LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("0", encoding="utf-8")
+    handle = open(path, "r+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:  # pragma: no cover - the app ships for Windows, but keep it portable
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    _LOCK_HANDLE = handle          # keep it open for the life of the process
+    return True
+
+
+def release_single_instance() -> None:
+    """Give the lock back (tests, and a clean exit)."""
+    global _LOCK_HANDLE
+    handle, _LOCK_HANDLE = _LOCK_HANDLE, None
+    if handle is None:
+        return
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+    handle.close()
 
 
 def _write_heartbeat(data_dir: Path, payload: dict) -> None:
