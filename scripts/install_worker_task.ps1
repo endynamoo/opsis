@@ -22,7 +22,7 @@ if (-not (Test-Path $script)) {
 # one worker, and one only
 schtasks /End /TN "OpsisWorker" 2>$null | Out-Null
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
-    Where-Object { $_.CommandLine -and $_.CommandLine -like '*opsis.worker_main*' } |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -like '*opsis.worker_main*' } |
     ForEach-Object {
         Write-Host "stopping stale worker $($_.ProcessId)"
         Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue

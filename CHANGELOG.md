@@ -11,6 +11,15 @@ when that copy is stale.
 
 ## [Unreleased]
 
+### Fixed
+- **Opening `web/index.html` from disk now explains itself.** That page has no server
+  behind it, so nothing loads and no clip plays - which reads as a broken app. It says
+  so, gives the address that works, and names the scheduled task that serves it.
+- **One click to open the app.** `scripts/install_shortcut.ps1` puts *Opsis* on the
+  desktop and in the start menu; it starts the server task if needed, then opens the
+  app. Double-clicking `index.html` was the natural thing to try, and it was the wrong
+  thing to try.
+
 ### Changed
 - **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills
   whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale

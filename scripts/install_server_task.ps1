@@ -16,7 +16,7 @@ if (-not (Test-Path $script)) {
 
 schtasks /End /TN "OpsisServer" 2>$null | Out-Null
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
-    Where-Object { $_.CommandLine -and $_.CommandLine -like '*uvicorn*opsis.server*' } |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -like '*uvicorn*opsis.server*' } |
     ForEach-Object {
         Write-Host "stopping stale server $($_.ProcessId)"
         Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue

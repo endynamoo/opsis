@@ -1161,19 +1161,43 @@ function wire() {
   });
 }
 
-wire();
-loadHealth();
-setInterval(() => { if (!document.hidden) pollEngine(); }, 5000);
-document.addEventListener("visibilitychange", () => {
-  document.documentElement.classList.toggle("doc-hidden", document.hidden);
-  if (!document.hidden) pollEngine();
-});
-window.addEventListener("hashchange", route);
-// A rejected promise used to leave the screen blank with no clue; say it out loud.
-window.addEventListener("unhandledrejection", (event) => {
-  const reason = event.reason || {};
-  console.error("opsis:", reason.message || reason);
-  const status = document.querySelector("#c-meta, #status");
-  if (status) status.textContent = `failed: ${reason.message || reason}`;
-});
-route();
+/* -------------------------------------------------------------- boot */
+/* Opening web/index.html straight from disk is a page with no server behind it: every
+   fetch fails, so no book, no clips, nothing plays. Say that instead of showing an app
+   that looks broken. */
+const LIVE_URL = "http://127.0.0.1:8792/";
+
+function bootNote(title, detail, href) {
+  const box = document.createElement("div");
+  box.className = "boot-note";
+  box.innerHTML = `<div class="boot-card"><h2>${escapeHtml(title)}</h2>
+    <p>${escapeHtml(detail)}</p>
+    ${href ? `<p><a href="${href}">${href}</a></p>` : ""}</div>`;
+  document.body.prepend(box);
+  document.body.classList.add("has-boot-note");
+}
+
+if (location.protocol === "file:") {
+  bootNote("This is the source file, not the app",
+    "Opsis is served by its Python process - the page on disk has no API, so nothing "
+    + "loads and no clip can play. Open the address below. The server runs as a "
+    + "scheduled task called OpsisServer; if that address is not answering, run "
+    + "scripts\\install_server_task.ps1.", LIVE_URL);
+} else {
+  wire();
+  loadHealth();
+  setInterval(() => { if (!document.hidden) pollEngine(); }, 5000);
+  document.addEventListener("visibilitychange", () => {
+    document.documentElement.classList.toggle("doc-hidden", document.hidden);
+    if (!document.hidden) pollEngine();
+  });
+  window.addEventListener("hashchange", route);
+  // A rejected promise used to leave the screen blank with no clue; say it out loud.
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event.reason || {};
+    console.error("opsis:", reason.message || reason);
+    const status = document.querySelector("#c-meta, #status");
+    if (status) status.textContent = `failed: ${reason.message || reason}`;
+  });
+  route();
+}

@@ -89,7 +89,8 @@ def comfy_instances() -> list[int]:
         return []
     script = (
         "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and "
-        "$_.CommandLine -like '*main.py*--port*' } | ForEach-Object { "
+        "$_.ProcessId -ne $PID -and "
+        "$_.CommandLine -like '*main.py --port*' } | ForEach-Object { "
         "$_.ProcessId; $_.ParentProcessId }"
     )
     out = subprocess.run(["powershell", "-NoProfile", "-Command", script],

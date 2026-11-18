@@ -124,6 +124,11 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 ### Unreleased
 
+**Fixed**
+
+- **Opening `web/index.html` from disk now explains itself.** That page has no server behind it, so nothing loads and no clip plays - which reads as a broken app. It says so, gives the address that works, and names the scheduled task that serves it.
+- **One click to open the app.** `scripts/install_shortcut.ps1` puts *Opsis* on the desktop and in the start menu; it starts the server task if needed, then opens the app. Double-clicking `index.html` was the natural thing to try, and it was the wrong thing to try.
+
 **Changed**
 
 - **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale listener), which killed two of our renders mid-flight with `TerminateProcess` and no traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
@@ -132,14 +137,19 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - **Scene transport.** Above the picture: `Prev scene`, `Play`, `Stop`, `Next scene`. Moving to the next scene jumps to that shot's first beat and starts playing it, so watching the cut no longer means clicking beat by beat. Keyboard: `n` next scene, `b` previous, `s` stop, space play/pause.
 - **Play and stop on the Film tab**, next to the assembled film.
-- **Engine status in the window.** One pill answers "is it doing anything?": *Working* (with the job kind, how many targets, elapsed minutes and the queue depth), *Idle · loaded*, *Idle · unloaded*, *Error* with the failure's own message, or *Worker offline*. Everything behind it is measured - the worker heartbeat, the ports the model servers actually listen on, and the job record - never inferred from a clock. Clicking the pill opens the detail sheet: worker process, each model and its port, queue depth, the job in hand.
-- **The heartbeat ticks during a job.** It used to be written only when a job was claimed and when it finished, so a healthy worker rendering for ten minutes read as *offline* for ten minutes - the one thing you cannot learn to trust in a long batch.
 
 ### 0.1.1 - 2026-11-17
 
 **Changed**
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
+
+### 0.1.0 - 2026-11-17
+
+**Added**
+
+- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
+- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
 
 *...and 41 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
