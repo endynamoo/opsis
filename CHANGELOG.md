@@ -12,6 +12,13 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Fixed
+- **Renders could die with no explanation, and the cause was ours.** ComfyUI was being
+  terminated by cleanup code whose filter matched the shell that ran it, and by a
+  supervisor that counted one server twice (a virtualenv's `python.exe` restarts the base
+  interpreter with the same command line) and so reaped the parent of the server it meant
+  to keep. Kills are now aimed: never this process or its parents, and a reap keeps the
+  whole family of the pid it is told to keep. A death is reported with the exit code and
+  the last log lines in the job.
 - **Opening `web/index.html` from disk now explains itself.** That page has no server
   behind it, so nothing loads and no clip plays - which reads as a broken app. It says
   so, gives the address that works, and names the scheduled task that serves it.
