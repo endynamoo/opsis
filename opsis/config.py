@@ -54,11 +54,14 @@ def default_data_dir() -> Path:
 
 class Config:
     def __init__(self, data_dir: Path, paths: dict[str, Path], part_size: int = DEFAULT_PART_SIZE,
-                 config_path: Path | None = None, motion: dict | None = None):
+                 config_path: Path | None = None, motion: dict | None = None,
+                 hotswap: bool = True):
         self.data_dir = Path(data_dir)
         self.paths = {k: Path(v) for k, v in paths.items()}
         self.part_size = int(part_size)
         self.motion = {**DEFAULT_MOTION, **(motion or {})}
+        # Only the model a job needs stays on the card; see opsis/hotswap.py.
+        self.hotswap = bool(hotswap)
         self.config_path = Path(config_path) if config_path else self.data_dir / "config.json"
 
     # -- locations ---------------------------------------------------------
@@ -79,6 +82,7 @@ class Config:
         self.ensure_dirs()
         payload = {
             "part_size": self.part_size,
+            "hotswap": self.hotswap,
             "motion": self.motion,
             "paths": {k: str(v) for k, v in self.paths.items()},
         }
@@ -120,6 +124,7 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
     merged = dict(DEFAULT_PATHS)
     stored_part = None
     stored_motion: dict = {}
+    stored_hotswap = True
     if config_path.exists():
         try:
             raw = json.loads(config_path.read_text(encoding="utf-8"))
@@ -130,6 +135,8 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
                 merged[key] = value
         stored_part = raw.get("part_size")
         stored_motion = raw.get("motion") or {}
+        if "hotswap" in raw:
+            stored_hotswap = bool(raw.get("hotswap"))
 
     if paths:
         for key, value in paths.items():
@@ -141,4 +148,5 @@ def load(config_path: Path | None = None, data_dir: Path | None = None,
     size = part_size if part_size is not None else (stored_part or DEFAULT_PART_SIZE)
     motion_settings = {**stored_motion, **(motion or {})}
     return Config(data_dir=data_dir, paths=merged, part_size=size,
-                  config_path=config_path, motion=motion_settings)
+                  config_path=config_path, motion=motion_settings,
+                  hotswap=stored_hotswap)

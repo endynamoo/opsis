@@ -87,6 +87,7 @@ class KeyframeExecutorTest(unittest.TestCase):
         self.cfg = config.load(self.root / "data" / "config.json",
                                data_dir=self.root / "data")
         self.cfg.ensure_dirs()
+        self.cfg.hotswap = False          # no real model clients in these tests
         project = store.create(self.cfg.projects_dir, "Keyframe Book")
         self.project_dir = project.dir
         folder = self.root / "ws"

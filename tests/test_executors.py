@@ -92,9 +92,14 @@ class FakeComfy:
     def __init__(self, produced: Path | None = None):
         self.submitted = []
         self.produced = produced
+        self.stopped = 0
 
     def ensure(self):
         return self
+
+    def stop(self):
+        self.stopped += 1
+        return True
 
     def submit(self, graph):
         self.submitted.append(graph)
@@ -102,6 +107,19 @@ class FakeComfy:
 
     def wait(self, prompt_id, **_):
         return self.produced
+
+
+class FakeLane:
+    def __init__(self):
+        self.stopped = 0
+        self.started = 0
+
+    def ensure(self):
+        self.started += 1
+        return self
+
+    def stop(self):
+        self.stopped += 1
 
 
 class ComfyClientTest(unittest.TestCase):
@@ -345,7 +363,8 @@ class PipelineExecutorTest(unittest.TestCase):
         job = jobs.create(self.project_dir, "keyframes", ["01_1"], part_id="ch01-p1")
         with mock.patch("opsis.executors.proc.run",
                         side_effect=lambda cmd, **kw: calls.append(cmd)):
-            executors.keyframes(self.project_dir, job, self.cfg)
+            executors.keyframes(self.project_dir, job, self.cfg, lane=FakeLane(),
+                                comfy=FakeComfy())
         command = calls[0]
         self.assertIn("opsis.pipeline.keyframes", command)
         self.assertIn("--only", command)
@@ -363,11 +382,22 @@ class PipelineExecutorTest(unittest.TestCase):
         job = jobs.create(self.project_dir, "voice", ["01_1"], part_id="ch01-p1")
         with mock.patch("opsis.executors.proc.run",
                         side_effect=lambda cmd, **kw: calls.append(cmd)):
-            executors.voice(self.project_dir, job, self.cfg)
+            executors.voice(self.project_dir, job, self.cfg, lane=FakeLane(),
+                            comfy=FakeComfy())
         command = calls[0]
         self.assertIn("opsis.pipeline.narration", command)
         self.assertIn("--ref", command)
         self.assertTrue(command[command.index("--ref") + 1].endswith("voice.wav"))
+
+    def test_keyframes_clears_the_card_before_starting(self):
+        python = self.root / "fake_python.exe"
+        python.write_bytes(b"")
+        self.cfg.paths["klein_python"] = python
+        lane, comfy = FakeLane(), FakeComfy()
+        job = jobs.create(self.project_dir, "keyframes", ["01_1"], part_id="ch01-p1")
+        with mock.patch("opsis.executors.proc.run", return_value=None):
+            executors.keyframes(self.project_dir, job, self.cfg, lane=lane, comfy=comfy)
+        self.assertEqual((lane.stopped, comfy.stopped), (1, 1))
 
     def test_a_job_without_a_part_fails_clearly(self):
         job = jobs.create(self.project_dir, "assemble", ["ch01-p1"], part_id="ghost-p1")

@@ -25,6 +25,7 @@ class FakeLane:
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls = []
+        self.stopped = 0
 
     def chat(self, messages, **kwargs):
         self.calls.append(messages)
@@ -32,6 +33,9 @@ class FakeLane:
 
     def ensure(self):
         return self
+
+    def stop(self):
+        self.stopped += 1
 
 
 class PromptTest(unittest.TestCase):
@@ -57,6 +61,59 @@ class PromptTest(unittest.TestCase):
         self.assertIn("Faraday at the bench", text)
         self.assertIn("1940s cel", text)
         self.assertIn("Induction", text)
+
+
+class GroundingTest(unittest.TestCase):
+    def test_paragraphs_come_from_the_project_book(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "chapters.json").write_text(json.dumps([
+            {"id": "ch00", "title": "Front matter",
+             "paragraphs": [{"n": 1, "text": "The coil spins."},
+                            {"n": 2, "text": "A current flows through the wire."},
+                            {"n": 3, "text": "The plate shimmers."}]}
+        ]), encoding="utf-8")
+        paragraphs = director.load_paragraphs(root)
+        self.assertEqual(paragraphs[2], "A current flows through the wire.")
+        source, before, after = director.paragraphs_near(paragraphs, [2])
+        self.assertIn("current", source)
+        self.assertIn("coil spins", before)
+        self.assertIn("shimmers", after)
+
+    def test_a_missing_chapters_file_is_empty_not_an_error(self):
+        self.assertEqual(director.load_paragraphs(Path(tempfile.mkdtemp())), {})
+
+    def test_the_prompt_carries_the_book_text_and_its_neighbours(self):
+        text = director.user_prompt(_shot(), "Faraday", "cel", source="BOOK TEXT HERE",
+                                    before="BEFORE IT", after="AFTER IT")
+        self.assertIn("BOOK TEXT HERE", text)
+        self.assertIn("BEFORE IT", text)
+        self.assertIn("AFTER IT", text)
+
+    def test_grounding_counts_beats_that_share_the_book_wording(self):
+        beats = ["Faraday turns the copper disc.", "He smiles at the camera."]
+        hit, total = director.grounded_count(beats, "the copper disc rotates near the coil")
+        self.assertEqual((hit, total), (1, 2))
+
+    def test_grounding_is_reported_not_enforced(self):
+        beats = ["Faraday lifts the brass lever.", "He watches the gauge."]
+        self.assertEqual(director.vet(beats, "Faraday"), [])
+
+    def test_rewrite_uses_the_book_and_reports_grounding(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "chapters.json").write_text(json.dumps([
+            {"id": "ch00", "paragraphs": [{"n": 1, "text": "A copper disc spins."}]}
+        ]), encoding="utf-8")
+        shots_path = root / "shots.json"
+        shots_path.write_text(json.dumps([
+            {"i": 1, "paras": [1], "narration": "A disc spins.",
+             "beats": ["A hand turns a disc."]}]), encoding="utf-8")
+        lane = FakeLane([json.dumps(["Faraday turns the copper disc.",
+                                     "He watches the disc spin near the coil."])])
+        report = director.rewrite(shots_path, lane=lane, subject="Faraday",
+                                  style="cel", force=True)
+        self.assertEqual(report["changed"], 1)
+        self.assertEqual(report["grounding"][1], "2/2")
+        self.assertIn("A copper disc spins.", lane.calls[0][1]["content"])
 
 
 class ParseTest(unittest.TestCase):
@@ -173,6 +230,13 @@ class DirectorExecutorTest(unittest.TestCase):
                                 "identity": "a man in a tailcoat"}
         project.save()
         self.folder = folder
+
+    def test_the_lane_is_stopped_when_the_text_job_ends(self):
+        lane = FakeLane([json.dumps(GOOD)])
+        job = jobs.create(self.project_dir, "director", ["1"], part_id="ch01-p1")
+        with mock.patch("opsis.executors.lane_service.client", return_value=lane):
+            executors.director(self.project_dir, job, self.cfg)
+        self.assertEqual(lane.stopped, 1)
 
     def test_it_rewrites_and_reports(self):
         lane = FakeLane([json.dumps(GOOD)])
