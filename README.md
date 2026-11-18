@@ -126,9 +126,9 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Added**
 
+- **Manual directing.** Any shot's beats can now be typed by hand in the details pane, with the previous shots.json archived exactly as an automatic rewrite would leave it. No model is loaded, so it works on a machine that cannot hold a second one.
+- **Hotswap.** Only the model a job needs stays on the card: text jobs get the storyboard lane alone, motion gets ComfyUI alone, and keyframes and voice clear both. The storyboard lane is also stopped when a text job ends - measured, it holds 4.9 GB, not the 1.5 GB the code assumed.
 - **A review screen for the clips you just rendered.** The cockpit's *Review takes* link opens `/review` for that part: every beat grouped by shot, every take that exists in `takes.json` or `motion/`, a player for each, and one click to make a take the one the film uses. No filesystem paths in the page; a part with no clips says so instead of showing an empty screen.
-- **Continuity checking.** *Check continuity* reads a part's beats, pulls out what earlier chapters established — who is present, how they look, what they wear or carry, where a prop is, time of day, what someone knows — and flags the beats that contradict it. Each finding names the conflict, its severity and the earlier beat it came from; clicking the source selects that beat in the timeline. Findings never block an assemble or a render. The fact ledger lives in the project (`continuity/facts.json`), so re-running a part costs one model pass over its beats and never duplicates what it already knows.
-- The first clip rendered end to end through Opsis's own path: one beat, Q3_K_M, 49 frames, 4 steps, 7.1 GB peak, 4.2 minutes, and a take recorded with the settings that produced it.
 
 ### 0.1.1 - 2026-11-17
 
@@ -142,7 +142,10 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
 - Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
+- Project store, config and health endpoints, and the subprocess guard.
+- Workspace adoption, a read-only timeline, and the cockpit UI with its details pane.
+- Take store: `takes.json` honoured by assemble, with the take sheet in the pane.
 
-*...and 23 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 22 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

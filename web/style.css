@@ -239,3 +239,11 @@ details.director .actions{margin-top:4px}
 .rv-actions .m{color:var(--dim2)}
 .rv-status{font-size:10.5px;color:var(--dim)}
 .rv-status.bad{color:var(--bad)}
+
+.beat-edit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.beat-edit .hint{color:var(--dim);font-weight:400;text-transform:none;letter-spacing:0}
+.beat-input{width:100%;box-sizing:border-box;margin:4px 0;padding:6px 8px;resize:vertical;
+  background:#0d1219;color:var(--fg);border:1px solid var(--line);border-radius:6px;
+  font:inherit;font-size:12.5px;line-height:1.45}
+.beat-input:focus{outline:none;border-color:var(--accent)}
+.beat-edit .row{display:flex;align-items:center;gap:10px;margin-top:6px}

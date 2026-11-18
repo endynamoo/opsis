@@ -31,8 +31,58 @@ class ServerTest(unittest.TestCase):
         self.assertIn("faraday_root", body["paths"])
         self.assertIn(body["ocr"], ("windows", "none"))
 
-    # -- projects ----------------------------------------------------
-    def test_create_from_text_segments_immediately(self):
+    # -- manual beats -------------------------------------------------
+    def _workspace(self, title="Faraday"):
+        body = self.client.post("/api/projects", data={
+            "title": title, "text": BOOK, "part_size": 2}).json()
+        folder = self.tmp / "ws-manual"
+        (folder / "frames").mkdir(parents=True, exist_ok=True)
+        (folder / "motion").mkdir(exist_ok=True)
+        (folder / "audio").mkdir(exist_ok=True)
+        (folder / "shots.json").write_text(json.dumps([
+            {"i": 1, "paras": [1], "beats": ["Faraday lifts the plate."]}],
+            ensure_ascii=False), encoding="utf-8")
+        part_id = body["parts"][0]["id"]
+        response = self.client.post(f"/api/projects/{body['id']}/workspaces",
+                                    data={"part_id": part_id, "path": str(folder)})
+        self.assertEqual(response.status_code, 200, response.text)
+        return body["id"], part_id, folder
+
+    def test_beats_can_be_written_by_hand(self):
+        pid, part_id, folder = self._workspace()
+        response = self.client.post(
+            f"/api/projects/{pid}/parts/{part_id}/shots/1/beats",
+            json=["Faraday turns the copper disc.", "He watches the sparks."])
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["beats"], ["Faraday turns the copper disc.",
+                                         "He watches the sparks."])
+        shots = json.loads((folder / "shots.json").read_text(encoding="utf-8"))
+        self.assertEqual(shots[0]["beats"], body["beats"])
+
+    def test_an_empty_beat_list_is_refused(self):
+        pid, part_id, _ = self._workspace()
+        response = self.client.post(
+            f"/api/projects/{pid}/parts/{part_id}/shots/1/beats", json=[])
+        self.assertEqual(response.status_code, 422)
+
+    def test_a_long_beat_is_refused_with_the_limit_in_the_message(self):
+        pid, part_id, _ = self._workspace()
+        response = self.client.post(
+            f"/api/projects/{pid}/parts/{part_id}/shots/1/beats",
+            json=["word " * 60])
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("40 words", response.text)
+
+    def test_beats_for_a_part_with_no_workspace_are_a_404(self):
+        body = self.client.post("/api/projects", data={
+            "title": "No workspace", "text": BOOK, "part_size": 2}).json()
+        response = self.client.post(
+            f"/api/projects/{body['id']}/parts/{body['parts'][0]['id']}"
+            f"/shots/1/beats", json=["a beat"])
+        self.assertEqual(response.status_code, 404)
+
+
         response = self.client.post("/api/projects", data={
             "title": "Faraday", "text": BOOK, "part_size": 2})
         self.assertEqual(response.status_code, 201, response.text)

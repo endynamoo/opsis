@@ -391,6 +391,14 @@ function renderBeatPane() {
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
     ${job ? `<div class="kv">last job<b class="job-${job.state}">${job.kind} · ${job.state}</b></div>` : ""}
     <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>
+    <div class="beat-edit">
+      <div class="cont-head">Beats <span class="hint">— write them yourself, no model</span></div>
+      ${entry.shot.beats.map((b) => `<textarea class="beat-input" data-k="${b.k}" rows="2">${escapeHtml(b.text || "")}</textarea>`).join("")}
+      <div class="row">
+        <button id="beats-save" class="ghost">Save beats</button>
+        <span id="beats-status" class="status"></span>
+      </div>
+    </div>
     ${findings.length ? `<div class="cont-block"><div class="cont-head">Continuity</div>
       ${findings.map((finding) => findingHtml(finding)).join("")}</div>` : ""}`;
 
@@ -401,6 +409,35 @@ function renderBeatPane() {
     });
   }
   wireFindingLinks($("#c-pane-body"));
+  const save = $("#beats-save");
+  if (save) save.onclick = () => saveBeats(entry);
+}
+
+async function saveBeats(entry) {
+  const status = $("#beats-status");
+  const beats = [...document.querySelectorAll(".beat-input")]
+    .map((el) => el.value.trim())
+    .filter(Boolean);
+  if (!beats.length) {
+    say(status, "a shot needs at least one beat", "bad");
+    return;
+  }
+  say(status, "saving…");
+  try {
+    const body = await api(
+      `/api/projects/${cockpit.project}/parts/${cockpit.part}/shots/${entry.shot.i}/beats`,
+      { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(beats) }
+    );
+    const stale = (body.artifacts || {});
+    const note = (stale.frames || []).length || (stale.clips || []).length
+      ? ` — ${(stale.frames || []).length} keyframe(s) and ${(stale.clips || []).length} clip(s) now predate these beats`
+      : "";
+    say(status, `saved ${body.beats.length} beat(s)${note}`, "ok");
+    await openCockpit(cockpit.project, cockpit.part);
+  } catch (err) {
+    say(status, err.message, "bad");
+  }
 }
 
 /* ----------------------------------------------------------- continuity */
