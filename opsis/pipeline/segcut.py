@@ -27,14 +27,41 @@ def sentence_pauses(wav, noise="-38dB", d=0.38):
 
 
 def pick_cut_times(cues, wav_dur, want):
-    """Choose `want` pause midpoints as visual cut times, well inside the line."""
+    """Choose `want` pause midpoints as visual cut times, well inside the line.
+
+    Pauses are a hint, not the authority: a shot has as many beats as `shots.json`
+    says, and a narration with one pause must still be cut into three segments when
+    there are three beats. When there are too few pauses the widest remaining span
+    is split, so every beat gets screen time instead of vanishing from the film.
+    """
+    want = max(0, int(want))
+    if want == 0:
+        return []
     mids = [round((a + b) / 2, 2) for a, b in cues]
-    mids = [m for m in mids if 3.0 < m < wav_dur - 3.0]
-    if len(mids) <= want:
-        return mids
-    step = len(mids) / (want + 1)
-    return [mids[int(step * (k + 1)) - 1] if int(step * (k + 1)) - 1 < len(mids)
-            else mids[-1] for k in range(want)]
+    mids = [m for m in mids if 3.0 < m < wav_dur - 3.0] if wav_dur else []
+    if len(mids) > want:
+        step = len(mids) / (want + 1)
+        return [mids[min(len(mids) - 1, max(0, int(step * (k + 1)) - 1))]
+                for k in range(want)]
+
+    margin = 3.0 if wav_dur > 8.0 else max(0.1, wav_dur * 0.1)
+    low, high = margin, (wav_dur - margin) if wav_dur else margin
+    if not mids:
+        # Nothing to go on: split the spoken line into equal thirds.
+        if not wav_dur:
+            return []
+        step = (high - low) / (want + 1)
+        return [round(low + step * (k + 1), 2) for k in range(want)]
+
+    cuts = sorted(mids)
+    while len(cuts) < want:
+        bounds = [low] + cuts + [high]
+        gaps = [(bounds[i + 1] - bounds[i], i) for i in range(len(bounds) - 1)]
+        width, index = max(gaps)
+        if width <= 0.02:
+            break
+        cuts = sorted(cuts + [round((bounds[index] + bounds[index + 1]) / 2, 2)])
+    return cuts
 
 
 def wav_duration(wav, s):
@@ -59,10 +86,10 @@ def plan(shots, frames, audios, fps=24, pad=0.6):
         if beats:
             cuts = pick_cut_times(sentence_pauses(wav), dur, len(beats))[:len(beats) - 1]
             bounds = [0.0] + cuts + [clip_len]
-            for k in range(len(bounds) - 1):
-                n = round((bounds[k + 1] - bounds[k]) * fps)
-                if n < 2:
-                    continue
+            for k in range(len(beats)):
+                start = bounds[k] if k < len(bounds) else clip_len
+                end = bounds[k + 1] if k + 1 < len(bounds) else clip_len
+                n = max(2, round((end - start) * fps))
                 img = os.path.join(frames, f"shot{s['i']:02d}_b{k}.png")
                 if not os.path.exists(img):
                     img = os.path.join(frames, f"shot{s['i']:02d}.png")
