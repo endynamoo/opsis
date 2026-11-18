@@ -12,6 +12,16 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Added
+- **Engine status in the window.** One pill answers "is it doing anything?": *Working*
+  (with the job kind, how many targets, elapsed minutes and the queue depth), *Idle ·
+  loaded*, *Idle · unloaded*, *Error* with the failure's own message, or *Worker
+  offline*. Everything behind it is measured - the worker heartbeat, the ports the
+  model servers actually listen on, and the job record - never inferred from a clock.
+  Clicking the pill opens the detail sheet: worker process, each model and its port,
+  queue depth, the job in hand.
+- **The heartbeat ticks during a job.** It used to be written only when a job was
+  claimed and when it finished, so a healthy worker rendering for ten minutes read as
+  *offline* for ten minutes - the one thing you cannot learn to trust in a long batch.
 - **Focus tabs.** The cockpit is Story / Timeline / Takes / Film, one job per
   screen, instead of a timeline, a player, a take sheet, a job strip and an editable
   beat list arguing for the same space.

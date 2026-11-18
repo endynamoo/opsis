@@ -26,22 +26,99 @@ function escapeHtml(text) {
 }
 
 /* ---------------------------------------------------------------- health */
+const ENGINE_LABEL = {
+  working: "Working",
+  error: "Error",
+  idle: "Idle · loaded",
+  unloaded: "Idle · unloaded",
+  offline: "Worker offline",
+};
+
+function engineLine(body) {
+  if (body.state === "working") {
+    const job = body.job || {};
+    const what = job.kind ? `${job.kind}` : "job";
+    const targets = (job.targets || []).length;
+    const mins = job.elapsed != null ? Math.max(1, Math.round(job.elapsed / 60)) : null;
+    return `${what}${targets ? " × " + targets : ""}${mins ? " · " + mins + " min" : ""}` +
+      (body.queued ? ` · ${body.queued} waiting` : "");
+  }
+  if (body.state === "error") return (body.error && body.error.detail || "a render failed").slice(0, 90);
+  if (body.state === "idle") {
+    const up = Object.entries(body.models || {}).filter(([, m]) => m.up).map(([k]) => k);
+    return up.length ? up.join(" + ") + " resident" : "";
+  }
+  if (body.state === "unloaded") return "nothing loaded";
+  if (body.state === "offline") {
+    return body.queued ? `${body.queued} job(s) waiting, no worker` : "start the worker to render";
+  }
+  return "";
+}
+
+async function pollEngine() {
+  const pill = $("#engine-pill");
+  if (!pill) return;
+  try {
+    const body = await api("/api/engine");
+    pill.dataset.state = body.state;
+    pill.querySelector(".state").textContent = ENGINE_LABEL[body.state] || body.state;
+    pill.querySelector(".note").textContent = engineLine(body);
+    cockpit.engine = body;
+    renderEngineSheet(body);
+  } catch (err) {
+    pill.dataset.state = "offline";
+    pill.querySelector(".state").textContent = "Engine unknown";
+    pill.querySelector(".note").textContent = err.message;
+  }
+}
+
+function renderEngineSheet(body) {
+  const sheet = $("#engine-sheet");
+  if (!sheet) return;
+  const models = Object.entries(body.models || {}).map(([name, model]) =>
+    `<div class="kv"><span>${name}</span><b class="${model.up ? "ok" : ""}">` +
+    `${model.up ? "loaded" : "unloaded"}</b><span class="dim">:${model.port}</span></div>`).join("");
+  const worker = body.worker || {};
+  const job = body.job;
+  const error = body.error;
+  sheet.innerHTML = `
+    <div class="pane-head"><span>Engine · ${ENGINE_LABEL[body.state] || body.state}</span>
+      <button class="chev" id="e-close">✕</button></div>
+    <div class="pane-body">
+      <div class="kv"><span>worker</span><b class="${worker.alive ? "ok" : "warn"}">${
+        worker.alive ? "alive" : "not running"}</b></div>
+      ${worker.name ? `<div class="kv"><span>process</span><b>${escapeHtml(worker.name)}</b></div>` : ""}
+      ${models}
+      <div class="kv"><span>queue</span><b>${body.queued || 0} waiting</b></div>
+      ${job ? `<div class="kv"><span>now</span><b>${escapeHtml(job.kind)} · ${(job.targets || []).length} target(s)</b></div>
+        <div class="beat-text">${escapeHtml(job.detail || "running")}</div>` : ""}
+      ${error ? `<div class="cont-block"><div class="cont-head">Last failure</div>
+        <div class="finding bad">${escapeHtml(error.detail || "")}</div></div>` : ""}
+      <p class="sub" style="padding:8px 10px 0">Checked ${escapeHtml(body.checked_at || "")}</p>
+    </div>`;
+  $("#e-close").onclick = () => closeEngineSheet();
+}
+
+function openEngineSheet() {
+  $("#engine-sheet").classList.add("open");
+  $("#e-scrim").classList.add("on");
+  pollEngine();
+}
+
+function closeEngineSheet() {
+  $("#engine-sheet").classList.remove("open");
+  $("#e-scrim").classList.remove("on");
+}
+
 async function loadHealth() {
-  const strip = $("#health");
   try {
     const h = await api("/api/health");
-    const missing = Object.entries(h.paths).filter(([, v]) => !v.ok).map(([k]) => k);
-    strip.innerHTML = [
-      `<span class="pill">ocr: ${h.ocr}</span>`,
-      `<span class="pill">parts: ${h.part_size}</span>`,
-      missing.length
-        ? `<span class="pill bad">not installed: ${missing.join(", ")}</span>`
-        : `<span class="pill">paths ok</span>`,
-    ].join("");
+    cockpit.health = h;
     if (!$("#part-size").value || $("#part-size").value === "13") $("#part-size").value = h.part_size;
   } catch (err) {
-    strip.innerHTML = `<span class="pill bad">server unreachable: ${err.message}</span>`;
+    console.error("opsis: health failed:", err.message);
   }
+  await pollEngine();
 }
 
 /* -------------------------------------------------------------- projects */
@@ -815,6 +892,8 @@ function route() {
 
 /* ------------------------------------------------------------------ wire */
 function wire() {
+  $("#engine-pill").onclick = openEngineSheet;
+  $("#e-scrim").onclick = closeEngineSheet;
   $("#create").onclick = createProject;
   $("#replan").onclick = replan;
   $("#attach").onclick = attachWorkspace;
@@ -844,7 +923,7 @@ function wire() {
       if (video.paused) video.play(); else video.pause();
       event.preventDefault();
     }
-    if (event.key === "Escape") closeSheet();
+    if (event.key === "Escape") { closeSheet(); closeEngineSheet(); }
   });
 
   const drop = $("#drop");
@@ -871,6 +950,7 @@ function wire() {
 
 wire();
 loadHealth();
+setInterval(pollEngine, 5000);
 window.addEventListener("hashchange", route);
 // A rejected promise used to leave the screen blank with no clue; say it out loud.
 window.addEventListener("unhandledrejection", (event) => {

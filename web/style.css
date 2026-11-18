@@ -327,3 +327,36 @@ main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-heigh
 .panel.wide > .cockpit-head{flex:0 0 auto}
 .panel.wide > .ctabs{flex:0 0 auto}
 .ctab{flex:1 1 auto;min-height:0}
+
+/* The engine pill: one place that answers "is it doing anything?". */
+.engine{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:5px 12px;
+  border:1px solid var(--line2);border-radius:20px;background:#131822;color:var(--ink);
+  font:inherit;font-size:12px;cursor:pointer}
+.engine:hover{border-color:var(--acc)}
+.engine .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);flex:0 0 auto}
+.engine .state{font-weight:600}
+.engine .note{color:var(--dim);font-size:11.5px;max-width:52ch;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.engine[data-state="working"] .dot{background:var(--acc);box-shadow:0 0 0 3px #8fb7ff33;
+  animation:pulse 1.6s ease-in-out infinite}
+.engine[data-state="idle"] .dot{background:var(--ok)}
+.engine[data-state="unloaded"] .dot{background:var(--dim)}
+.engine[data-state="error"] .dot{background:var(--bad)}
+.engine[data-state="error"]{border-color:#5b2b2b}
+.engine[data-state="offline"] .dot{background:#6b5b2c}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.engine[data-state="working"] .dot{animation:none}}
+
+/* More air: the window is small, so spacing carries the hierarchy instead of boxes. */
+.panel{padding:18px 18px 20px}
+.panel h2{font-size:16px;letter-spacing:.01em}
+button,.ghost{padding:7px 13px;font-size:12.5px;border-radius:7px}
+button.primary{padding:8px 16px}
+.kv{padding:5px 12px}
+.pane-head{padding:11px 13px}
+.pane-body{font-size:12.5px}
+.ctabs button{padding:9px 16px;font-size:13px}
+.shot-chip{padding:7px 0;font-size:12px}
+.beat-row{margin-bottom:9px}
+#engine-sheet{z-index:60}
+#e-scrim{z-index:59}

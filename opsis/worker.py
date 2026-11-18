@@ -16,7 +16,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import jobs
+from . import heartbeat, jobs
 
 HEARTBEAT = "worker.json"
 LOCK = "worker.lock"
@@ -143,6 +143,11 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
         "project": Path(project_dir).name,
         "at": time.time(),
     })
+    # Keep saying "I am alive and this is what I am on" for the whole render, not
+    # just at the start: a minutes-long job is exactly when the status matters.
+    beat = heartbeat.Beat(cfg.data_dir, heartbeat.payload(
+        worker_id, job, kind=job["kind"], project=Path(project_dir).name))
+    beat.start()
     _append(log, f"=== {job['kind']} {job['id']} targets={','.join(job['targets'])} "
                  f"params={json.dumps(job.get('params') or {})}")
 
@@ -156,6 +161,7 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
         detail = f"{type(exc).__name__}: {exc}"[:log_tail]
         state = "failed"
     finally:
+        beat.stop()
         jobs.release_claim(project_dir, job["id"])
 
     # A cancel can land while the job runs. It wins: overwriting it with done or

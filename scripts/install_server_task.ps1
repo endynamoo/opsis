@@ -1,29 +1,34 @@
-# Starts the Opsis server on 127.0.0.1:8791 as a scheduled task.
+# Register and start the Opsis server as a scheduled task.
 #
-# Why a task and not Start-Process: a process started from an editor session dies with
-# that session (job object teardown), which looks exactly like "the app crashed" while
-# the window is still open. The task runs in the logged-on session, outside any shell.
+# Same launch channel as the worker, and for the same reason: a process started from
+# an editor session dies with that session (job object teardown), which looks exactly
+# like "the app crashed" while the window is still open.
 #
-# Python runs directly rather than through a PowerShell -File wrapper: that wrapper
-# exited with code 1 and wrote nothing to either log, which tells you nothing.
-$ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
-$python = Join-Path $root ".venv\Scripts\python.exe"
-$data = Join-Path $env:LOCALAPPDATA "Opsis"
-New-Item -ItemType Directory -Force -Path $data | Out-Null
+# Remove with:  schtasks /Delete /TN OpsisServer /F
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$script = Join-Path $here 'scripts\run_server.ps1'
 
-$log = Join-Path $data "server.log"
-$err = Join-Path $data "server.err.log"
-Remove-Item $log, $err -ErrorAction SilentlyContinue
+if (-not (Test-Path $script)) {
+    Write-Host "run_server.ps1 not found at $script"
+    exit 1
+}
 
-$args = "-m uvicorn opsis.server:app_factory --factory --host 127.0.0.1 --port 8791 --app-dir `"$root`""
-$action = "cmd /c `"`"$python`" $args 1>> `"$log`" 2>> `"$err`"`""
+schtasks /End /TN "OpsisServer" 2>$null | Out-Null
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like '*uvicorn*opsis.server*' } |
+    ForEach-Object {
+        Write-Host "stopping stale server $($_.ProcessId)"
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+Start-Sleep -Seconds 1
 
-schtasks /create /tn "OpsisServer" /tr $action /sc onlogon /it /f | Out-Null
-schtasks /run /tn "OpsisServer" | Out-Null
+$action = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+schtasks /Create /TN "OpsisServer" /TR $action /SC ONCE /ST 23:59 /F /IT /RL LIMITED | Out-Null
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+schtasks /Run /TN "OpsisServer" | Out-Null
 Start-Sleep -Seconds 8
 
-$up = (Get-NetTCPConnection -State Listen -LocalPort 8791 -ErrorAction SilentlyContinue) -ne $null
-"OpsisServer listening on 8791: $up"
-if (-not $up) { Get-Content $err -Tail 10 -ErrorAction SilentlyContinue }
-"logs: $log"
+$up = (Get-NetTCPConnection -State Listen -LocalPort 8792 -ErrorAction SilentlyContinue) -ne $null
+"OpsisServer listening on 8792: $up"
+if (-not $up) { Get-Content (Join-Path $env:LOCALAPPDATA 'Opsis\server.log') -Tail 12 -ErrorAction SilentlyContinue }
