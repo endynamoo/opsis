@@ -36,6 +36,37 @@ when that copy is stale.
   storyboard lane alone, motion gets ComfyUI alone, and keyframes and voice clear
   both. The storyboard lane is also stopped when a text job ends - measured, it
   holds 4.9 GB, not the 1.5 GB the code assumed.
+- **Drag to mark a region.** Press on a beat and drag across the timeline to mark a
+  range; the Regenerate button says how many beats it will cover. Clicking still
+  selects one beat, and `,` / `.` still step.
+
+### Changed
+- **A quieter cockpit at the desktop window size.** The header is one line (back, title,
+  what this part is) and the separate worker pill is gone because the engine pill
+  already answers that. The Timeline toolbar is one Regenerate control with a kind
+  selector; rewriting beats moved to Story, where the words are, and assembling stays
+  on Film. Six identical job chips became one line: the last job, how long ago it
+  ended, and how many beats still have no clip.
+- **The timeline is always on screen.** A tall player used to squeeze the beat lane to
+  two pixels at 568x574. The lane keeps its height now, shot boundaries are drawn on
+  it, and the player takes only the room left over.
+- **Numbers say what they mean.** "6.1 s clip for 8.8 s; slowed to fit" instead of
+  "x1.44 slow", "6:53" instead of "412.8s", and an engine failure reads
+  "motion failed 17 min ago" instead of a job id.
+- **The take sheet is on demand.** Landing on Timeline used to open it every time and
+  scrim the stage; a beat's `takes` button opens it now, and Esc closes it.
+- **One type scale.** 11.5 / 12.5 / 14 / 18 replaces ten ad-hoc sizes. Continuity
+  findings no longer colour every beat in the timeline - they are a count on the Story
+  button and the selected beat's detail.
+
+### Fixed
+- **An old failed render no longer keeps the engine red.** Job records are finished
+  with "ended", but the engine read "finished" and "updated", so a failure never aged
+  out and the pill read *Error* for hours. It now expires after 30 minutes like the
+  rest of the state.
+- **A part that will not open says so.** A failed timeline fetch used to leave the
+  launcher or the previous cockpit on screen; the window now shows the part, the
+  error, and no tabs.
 
 
 - **A review screen for the clips you just rendered.** The cockpit's *Review takes*

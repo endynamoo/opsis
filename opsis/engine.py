@@ -146,7 +146,10 @@ def status(cfg, now: datetime | None = None, probe=None) -> dict:
 
     newest = _latest_across(projects_root)
     if newest and newest.get("state") == "failed":
-        age = _seconds_since(newest.get("finished") or newest.get("updated"), now)
+        # jobs.finish() writes "ended"; earlier records used "finished"/"updated".
+        # Reading only the last two made a failure colour the engine red forever.
+        age = _seconds_since(newest.get("ended") or newest.get("finished")
+                             or newest.get("updated"), now)
         if age is None or age <= ERROR_MEMORY_SECONDS:
             body["state"] = STATE_ERROR
             body["error"] = {

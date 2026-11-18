@@ -25,6 +25,39 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 }
 
+/* Times are always m:ss so a timeline number never needs a unit guess. */
+function clock(secs) {
+  const total = Math.max(0, Math.round(Number(secs) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function ago(moment) {
+  if (!moment) return "";
+  const then = Date.parse(moment);
+  if (Number.isNaN(then)) return "";
+  const mins = Math.round((Date.now() - then) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  return `${Math.round(mins / 60)} h ago`;
+}
+
+/* What stretching means, in words, for one beat. */
+function handlingLine(beat) {
+  const handling = beat.handling || {};
+  const clip = beat.clip_secs;
+  const wanted = beat.wanted_secs;
+  if (!beat.clip) return `no clip yet; needs ${wanted.toFixed(1)} s`;
+  if (clip === null || clip === undefined) return `${wanted.toFixed(1)} s wanted`;
+  const ratio = clip / wanted;
+  if (handling.kind === "fits" || ratio >= 0.95) {
+    return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; fits`;
+  }
+  if (handling.kind === "pingpong") {
+    return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; plays forward, then back`;
+  }
+  return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; slowed to fit`;
+}
+
 /* ---------------------------------------------------------------- health */
 const ENGINE_LABEL = {
   working: "Working",
@@ -43,7 +76,13 @@ function engineLine(body) {
     return `${what}${targets ? " × " + targets : ""}${mins ? " · " + mins + " min" : ""}` +
       (body.queued ? ` · ${body.queued} waiting` : "");
   }
-  if (body.state === "error") return (body.error && body.error.detail || "a render failed").slice(0, 90);
+  if (body.state === "error") {
+    const failure = body.error || {};
+    const when = failure.ago != null
+      ? (failure.ago < 90 ? "just now" : `${Math.round(failure.ago / 60)} min ago`)
+      : "";
+    return `${failure.kind || "a job"} failed${when ? " " + when : ""}`;
+  }
   if (body.state === "idle") {
     const up = Object.entries(body.models || {}).filter(([, m]) => m.up).map(([k]) => k);
     return up.length ? up.join(" + ") + " resident" : "";
@@ -74,16 +113,18 @@ async function pollEngine() {
 
 function renderEngineSheet(body) {
   const sheet = $("#engine-sheet");
-  if (!sheet) return;
+  if (!sheet || !sheet.classList.contains("open")) return;
   const models = Object.entries(body.models || {}).map(([name, model]) =>
     `<div class="kv"><span>${name}</span><b class="${model.up ? "ok" : ""}">` +
     `${model.up ? "loaded" : "unloaded"}</b><span class="dim">:${model.port}</span></div>`).join("");
   const worker = body.worker || {};
   const job = body.job;
   const error = body.error;
+  const checked = body.checked_at
+    ? Math.max(0, Math.round((Date.now() - Date.parse(body.checked_at)) / 1000)) : null;
   sheet.innerHTML = `
     <div class="pane-head"><span>Engine · ${ENGINE_LABEL[body.state] || body.state}</span>
-      <button class="chev" id="e-close">✕</button></div>
+      <button class="chev" id="e-close" title="close (Esc)">✕</button></div>
     <div class="pane-body">
       <div class="kv"><span>worker</span><b class="${worker.alive ? "ok" : "warn"}">${
         worker.alive ? "alive" : "not running"}</b></div>
@@ -94,7 +135,8 @@ function renderEngineSheet(body) {
         <div class="beat-text">${escapeHtml(job.detail || "running")}</div>` : ""}
       ${error ? `<div class="cont-block"><div class="cont-head">Last failure</div>
         <div class="finding bad">${escapeHtml(error.detail || "")}</div></div>` : ""}
-      <p class="sub" style="padding:8px 10px 0">Checked ${escapeHtml(body.checked_at || "")}</p>
+      <p class="sub" style="padding:8px 12px 0">${
+        checked === null ? "" : `checked ${checked} s ago`}</p>
     </div>`;
   $("#e-close").onclick = () => closeEngineSheet();
 }
@@ -307,6 +349,7 @@ const cockpit = {
   selected: -1, anchor: -1, selection: new Set(),
   jobs: [], continuity: { findings: [], by_beat: {}, checked: 0 }, timer: null,
 };
+let dragging = false;
 
 function flattenBeats(timeline) {
   const flat = [];
@@ -329,15 +372,14 @@ async function openCockpit(projectId, partId, tab) {
   });
   show("#cockpit");
   setHash(`#/p/${projectId}/c/${partId}/${tab || "story"}`);
+  $("#c-tabs").hidden = false;
 
-  $("#c-title").textContent = `${current.title} — ${timeline.part.chapter} ${timeline.part.label || ""}`;
+  $("#c-title").textContent = current.title;
   $("#c-meta").textContent = [
+    `${timeline.part.chapter} ${timeline.part.label || ""}`.trim(),
     `${timeline.shots.length} shots`,
     `${timeline.beat_count} beats`,
-    `${timeline.total_secs.toFixed(1)}s`,
-    timeline.missing_clips ? `${timeline.missing_clips} without a clip` : "every beat has a clip",
-    timeline.stretched ? `${timeline.stretched} stretched` : null,
-    timeline.film ? `film ${Math.round(timeline.film.bytes / 1048576)} MB` : "not assembled yet",
+    clock(timeline.total_secs),
   ].filter(Boolean).join(" · ");
 
   renderStage("timeline", renderTimeline);
@@ -348,7 +390,6 @@ async function openCockpit(projectId, partId, tab) {
   selectBeat(0);
   await refreshJobs();
   await refreshContinuity();
-  await refreshWorker();
   startPolling();
 }
 
@@ -497,78 +538,90 @@ function renderTimeline() {
   const ruler = [];
   const step = total > 240 ? 60 : total > 60 ? 30 : 10;
   for (let t = 0; t < total; t += step) {
-    ruler.push(`<span style="left:${(t / total) * 100}%">`
-      + `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}</span>`);
+    ruler.push(`<span style="left:${(t / total) * 100}%">${clock(t)}</span>`);
   }
 
   let index = 0;
-  const blocks = timeline.shots.map((shot) => shot.beats.map((beat) => {
-    const width = (beat.wanted_secs / total) * 100;
-    const cls = ["tl-beat", beat.clip ? "" : "missing"].filter(Boolean).join(" ");
-    const label = escapeHtml(`s${String(shot.i).padStart(2, "0")}b${beat.k} ${beat.wanted_secs.toFixed(1)}s`);
-    const block = `<div class="${cls}" data-beat="${index}" style="width:${width}%">
-      <div class="lbl">${label}</div></div>`;
-    index += 1;
-    return block;
-  }).join("")).join("");
+  let elapsed = 0;
+  const separators = [];
+  const blocks = timeline.shots.map((shot) => {
+    const start = elapsed;
+    const beats = shot.beats.map((beat) => {
+      const width = (beat.wanted_secs / total) * 100;
+      elapsed += beat.wanted_secs;
+      const cls = ["tl-beat", beat.clip ? "" : "missing"].filter(Boolean).join(" ");
+      // A narrow beat cannot carry text, so only wide beats get a label. The
+      // tooltip and the line above the player carry the detail either way.
+      const label = width >= 7.5 ? `<div class="lbl">${beat.wanted_secs.toFixed(1)}s</div>` : "";
+      const title = `shot ${shot.i} beat ${beat.k + 1} · ${beat.wanted_secs.toFixed(1)} s`
+        + (beat.clip ? "" : " · no clip");
+      const at = index;
+      index += 1;
+      return `<div class="${cls}" data-beat="${at}" title="${escapeHtml(title)}"
+        style="width:${width}%">${label}</div>`;
+    }).join("");
+    if ((elapsed - start) / total * 100 >= 3.5) {
+      separators.push(`<span class="tl-shot-sep" style="left:${(start / total) * 100}%">`
+        + `${String(shot.i).padStart(2, "0")}</span>`);
+    }
+    return beats;
+  }).join("");
 
   $("#c-timeline").innerHTML = `
     <div class="tl-ruler">${ruler.join("")}</div>
-    <div class="tl-lane">${blocks}</div>`;
+    <div class="tl-lane">${blocks}${separators.join("")}</div>`;
 
   $("#c-timeline").querySelectorAll(".tl-beat").forEach((block) => {
-    block.onclick = (event) => clickBeat(Number(block.dataset.beat), event.shiftKey);
+    const at = Number(block.dataset.beat);
+    block.onpointerdown = (event) => {
+      if (event.button) return;
+      cockpit.anchor = at;
+      cockpit.selection = new Set([at]);
+      dragging = true;
+      selectBeat(at);
+    };
+    block.onpointerenter = () => {
+      if (!dragging) return;
+      const [from, to] = [Math.min(cockpit.anchor, at), Math.max(cockpit.anchor, at)];
+      cockpit.selection = new Set();
+      for (let i = from; i <= to; i += 1) cockpit.selection.add(i);
+      cockpit.selected = to;
+      paintSelection();
+    };
   });
+  paintSelection();
 }
 
 function renderActions() {
   const actions = $("#c-actions");
   actions.innerHTML = `
-    <button id="j-motion" class="primary">Regenerate motion</button>
-    <button id="j-keyframes">Keyframes</button>
-    <button id="j-voice">Voice</button>
-    <button id="j-director">Rewrite beats</button>
-    <button id="j-continuity">Check continuity</button>
-    <button id="j-assemble">Assemble</button>`;
-  $("#j-motion").onclick = () => queueJob("motion");
-  $("#j-keyframes").onclick = () => queueJob("keyframes");
-  $("#j-voice").onclick = () => queueJob("voice");
-  $("#j-director").onclick = () => queueJob("director", selectedShots());
-  $("#j-continuity").onclick = () => queueJob("continuity", ["all"], { force: true });
-  $("#j-assemble").onclick = () => queueJob("assemble", [cockpit.partId]);
+    <label class="kind">Regenerate
+      <select id="j-kind" aria-label="what to regenerate">
+        <option value="motion">motion</option>
+        <option value="keyframes">keyframes</option>
+        <option value="voice">voice</option>
+      </select>
+    </label>
+    <button id="j-run" class="primary">Regenerate</button>
+    <span id="j-note" class="status"></span>`;
+  $("#j-run").onclick = () => queueJob($("#j-kind").value);
   paintSelection();
-}
-
-function selectedShots() {
-  const shots = new Set();
-  cockpit.selection.forEach((index) => {
-    const entry = cockpit.flat[index];
-    if (entry) shots.add(String(entry.shot.i));
-  });
-  return Array.from(shots);
 }
 
 function paintSelection() {
   const count = cockpit.selection.size;
-  $("#c-actions").querySelectorAll("button").forEach((button) => {
-    if (button.id === "j-assemble" || button.id === "j-continuity") return;
-    button.disabled = count === 0;
-  });
+  const run = $("#j-run");
+  if (run) {
+    run.disabled = count === 0;
+    run.textContent = count ? `Regenerate ${count} beat${count === 1 ? "" : "s"}` : "Regenerate";
+  }
+  const note = $("#j-note");
+  if (note) note.textContent = count ? "" : "click a beat, or drag across a range";
+  const details = $("#c-details");
+  if (details) details.disabled = cockpit.selected < 0;
   document.querySelectorAll(".tl-beat").forEach((block) => {
     block.classList.toggle("sel", cockpit.selection.has(Number(block.dataset.beat)));
   });
-}
-
-function clickBeat(index, extend) {
-  if (extend && cockpit.anchor >= 0) {
-    cockpit.selection = new Set();
-    const [from, to] = [Math.min(cockpit.anchor, index), Math.max(cockpit.anchor, index)];
-    for (let i = from; i <= to; i += 1) cockpit.selection.add(i);
-  } else {
-    cockpit.anchor = index;
-    cockpit.selection = new Set([index]);
-  }
-  selectBeat(index);
 }
 
 function selectBeat(index) {
@@ -578,34 +631,46 @@ function selectBeat(index) {
   paintSelection();
 
   const video = $("#c-video");
+  const empty = $("#c-empty");
   if (entry.beat.clip) {
     video.src = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${entry.beat.clip}`);
+    video.hidden = false;
+    empty.hidden = true;
   } else {
     video.removeAttribute("src");
     video.load();
+    video.hidden = true;
+    empty.textContent = `No clip for shot ${String(entry.shot.i).padStart(2, "0")}, `
+      + `beat ${entry.beat.k + 1} yet. Render it below.`;
+    empty.hidden = false;
+  }
+
+  const id = $("#c-beat-id");
+  if (id) id.textContent = `Shot ${String(entry.shot.i).padStart(2, "0")} · beat ${entry.beat.k + 1}`;
+  const line = $("#c-beat-line");
+  if (line) line.textContent = handlingLine(entry.beat);
+  const details = $("#c-details");
+  if (details) {
+    const takes = (entry.beat.takes || []).length;
+    details.textContent = takes ? `takes · ${takes}` : "details";
   }
   renderBeatPane();
-  if (cockpit.tab === "timeline") openSheet();
 }
 
 function renderBeatPane() {
   const entry = cockpit.flat[cockpit.selected];
   if (!entry) return;
 
-  const handling = entry.beat.handling;
-  const kindClass = handling.kind === "fits" ? "ok" : "warn";
   const target = targetOf(entry);
   const job = latestJobFor(target);
   const findings = (cockpit.continuity.by_beat || {})[target] || [];
-  $("#c-pane-title").textContent = `Shot ${entry.shot.i} · beat ${entry.beat.k}`;
+  $("#c-pane-title").textContent =
+    `Shot ${String(entry.shot.i).padStart(2, "0")} · beat ${entry.beat.k + 1}`;
   $("#c-pane-body").innerHTML = `
     <div class="takes">${renderTakes(entry)}</div>
-    <div class="kv">wanted<b>${entry.beat.wanted_secs.toFixed(2)} s</b></div>
-    <div class="kv">clip<b class="${entry.beat.clip ? "" : "warn"}">${entry.beat.clip || "none"}</b></div>
-    <div class="kv">clip length<b>${entry.beat.clip_secs !== null ? entry.beat.clip_secs.toFixed(2) + " s" : "—"}</b></div>
-    <div class="kv">handling<b class="${kindClass}">${handling.label}</b></div>
-    <div class="kv">keyframe<b>${entry.beat.has_keyframe ? "yes" : "missing"}</b></div>
-    <div class="kv">camera<b>${escapeHtml(entry.shot.camera)}</b></div>
+    <p class="pane-line">${escapeHtml(handlingLine(entry.beat))}</p>
+    <div class="kv">camera<b>${escapeHtml(entry.shot.camera || "static")}</b></div>
+    ${entry.beat.has_keyframe ? "" : `<div class="kv">keyframe<b class="warn">missing</b></div>`}
     ${job ? `<div class="kv">last job<b class="job-${job.state}">${job.kind} · ${job.state}</b></div>` : ""}
     <div class="beat-text">${escapeHtml(entry.beat.text || entry.shot.narration || "")}</div>
     ${findings.length ? `<div class="cont-block"><div class="cont-head">Continuity</div>
@@ -668,17 +733,12 @@ function selectTarget(target) {
 }
 
 function paintContinuity() {
-  const byBeat = cockpit.continuity.by_beat || {};
-  document.querySelectorAll(".tl-beat").forEach((block) => {
-    const entry = cockpit.flat[Number(block.dataset.beat)];
-    ["high", "medium", "low"].forEach((name) => block.classList.remove(`cont-${name}`));
-    if (!entry) return;
-    const items = byBeat[targetOf(entry)] || [];
-    if (!items.length) return;
-    const worst = items.some((f) => f.severity === "high") ? "high"
-      : items.some((f) => f.severity === "medium") ? "medium" : "low";
-    block.classList.add(`cont-${worst}`);
-  });
+  // Continuity is advice about the words, not a state of the render, so it does
+  // not paint the timeline. One count on the Story button, and the findings for
+  // the selected beat in the details sheet.
+  const findings = (cockpit.continuity.findings || []).length;
+  const button = $("#s-continuity");
+  if (button) button.textContent = findings ? `Continuity · ${findings}` : "Continuity";
 }
 
 function paintFindingsStrip() {
@@ -688,21 +748,30 @@ function paintFindingsStrip() {
   const findings = data.findings || [];
   const checked = data.checked || 0;
   const errors = data.errors || 0;
-  if (!findings.length && !checked) {
-    strip.innerHTML = `<div class="pane-head"><span>Continuity</span>
-      <button class="chev" data-close="cont">✕</button></div>
-      <div class="pane-body"><p class="empty">Nothing checked yet — press Check continuity on the
-      Timeline tab, or let a Director run finish.</p></div>`;
-    wireSheet(strip, "cont");
-    return;
-  }
-  const head = findings.length
-    ? `Continuity · ${findings.length} finding${findings.length === 1 ? "" : "s"} across ${checked} checked beat${checked === 1 ? "" : "s"}${errors ? ` · ${errors} could not be judged` : ""}`
-    : `Continuity · ${checked} beat${checked === 1 ? "" : "s"} checked, nothing contradicts${errors ? ` · ${errors} could not be judged` : ""}`;
+  const head = !checked
+    ? "Continuity"
+    : findings.length
+      ? `Continuity · ${findings.length} across ${checked} checked`
+      : `Continuity · ${checked} checked, nothing contradicts`;
+  const body = !checked
+    ? `<p class="empty">Nothing checked yet. A check reads every beat and reports where
+        two of them contradict each other; it never blocks a render.</p>`
+    : findings.length
+      ? findings.map((finding) => findingHtml(finding, true)).join("")
+      : `<p class="empty">Nothing contradicts yet.</p>`;
   strip.innerHTML = `<div class="pane-head"><span>${escapeHtml(head)}</span>
-      <button class="chev" data-close="cont">✕</button></div>
-    <div class="pane-body">${findings.map((finding) => findingHtml(finding, true)).join("")}
+      <button class="mini" id="cont-run">${checked ? "Re-check" : "Check continuity"}</button>
+      <button class="chev" data-close="cont" title="close (Esc)">✕</button></div>
+    <div class="pane-body">${body}
+      ${errors ? `<p class="empty">${errors} beat(s) could not be judged.</p>` : ""}
     </div>`;
+  $("#cont-run").onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "Queueing…";
+    await queueJob("continuity", ["all"], { force: true });
+    button.textContent = "Queued";
+  };
   wireSheet(strip, "cont");
   wireFindingLinks(strip);
 }
@@ -743,17 +812,31 @@ async function refreshContinuity() {
 
 function renderTakes(entry) {
   const takes = entry.beat.takes || [];
-  if (!takes.length) return `<p class="empty">no takes rendered yet</p>`;
+  if (!takes.length) {
+    return `<p class="empty">No takes yet. ${entry.beat.clip
+      ? "The clip above is the only file."
+      : "Nothing has been rendered for this beat."}</p>`;
+  }
   const current = entry.beat.current_take || 0;
   return takes.map((take) => {
     const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
-    const secs = take.secs !== null && take.secs !== undefined ? `${Number(take.secs).toFixed(2)} s` : "";
+    const secs = take.secs !== null && take.secs !== undefined ? `${Number(take.secs).toFixed(1)} s` : "";
+    const label = `take ${take.index}${take.index === current ? " · current" : ""}`;
     return `<div class="take${take.index === current ? " on" : ""}${take.exists ? "" : " gone"}"
-        data-index="${take.index}">
+        data-index="${take.index}" title="${escapeHtml(label)}">
       <video src="${url}#t=0.3" preload="metadata" muted playsinline></video>
-      <div class="meta"><span>take ${take.index}${take.implicit ? " · file" : ""}</span><b>${secs}</b></div>
+      <div class="meta"><span>${escapeHtml(label)}</span><b>${secs}</b></div>
     </div>`;
   }).join("");
+}
+
+function paneError(message) {
+  const body = $("#c-pane-body");
+  if (!body) return;
+  const note = document.createElement("p");
+  note.className = "empty bad";
+  note.textContent = message;
+  body.prepend(note);
 }
 
 async function pickTake(entry, index) {
@@ -772,7 +855,7 @@ async function pickTake(entry, index) {
     entry.beat.clip_secs = chosen && chosen.secs !== null ? Number(chosen.secs) : entry.beat.clip_secs;
     selectBeat(cockpit.selected);
   } catch (err) {
-    window.alert(`Could not switch take: ${err.message}`);
+    paneError(`Could not switch take: ${err.message}`);
   }
 }
 
@@ -812,24 +895,28 @@ async function refreshJobs() {
 function paintJobStrip() {
   const strip = $("#c-jobs");
   if (!strip) return;
-  const recent = cockpit.jobs.slice(-6).reverse();
-  if (!recent.length) { strip.innerHTML = ""; return; }
-  strip.innerHTML = recent.map((job) => `
-    <span class="job-chip job-${job.state}" title="${escapeHtml(job.detail || "")}">
-      ${job.kind} · ${job.targets.length} beat${job.targets.length === 1 ? "" : "s"} · ${job.state}
-    </span>`).join("");
-}
-
-async function refreshWorker() {
-  const pill = $("#worker-pill");
-  if (!pill) return;
-  try {
-    const status = await api("/api/worker");
-    pill.className = "pill" + (status.alive ? " good" : " bad");
-    pill.textContent = status.alive ? "worker: running" : "worker: off";
-  } catch (err) {
-    pill.textContent = "worker: ?";
+  const jobs = cockpit.jobs || [];
+  const active = jobs.filter((job) => job.state === "queued" || job.state === "running");
+  const latest = jobs.length ? jobs[jobs.length - 1] : null;
+  const beats = (cockpit.timeline.shots || []).flatMap((shot) => shot.beats);
+  const missing = beats.filter((beat) => !beat.clip).length;
+  const coverage = missing
+    ? `<span class="warn">${missing} of ${beats.length} beats have no clip</span>`
+    : `<span class="ok">every beat has a clip</span>`;
+  let line = `<span class="dot"></span>no jobs run yet`;
+  if (active.length) {
+    const job = active[active.length - 1];
+    const count = (job.targets || []).length;
+    line = `<span class="dot job-${job.state}"></span>${escapeHtml(job.kind)} · `
+      + `${count} beat${count === 1 ? "" : "s"} · ${job.state}`;
+  } else if (latest) {
+    const count = (latest.targets || []).length;
+    line = `<span class="dot job-${latest.state}"></span>last: ${escapeHtml(latest.kind)} · `
+      + `${count} beat${count === 1 ? "" : "s"} · ${latest.state} `
+      + `${escapeHtml(ago(latest.ended || latest.finished || latest.started || latest.created))}`;
+    if (latest.detail) strip.title = latest.detail;
   }
+  strip.innerHTML = `<span class="job-now">${line}</span><span class="coverage">${coverage}</span>`;
 }
 
 async function queueJob(kind, targets, params) {
@@ -844,17 +931,20 @@ async function queueJob(kind, targets, params) {
       { method: "POST", body: form });
     await refreshJobs();
   } catch (err) {
-    window.alert(`Could not queue that job: ${err.message}`);
+    const note = !$("#tab-timeline").hidden ? $("#j-note") : $("#s-status");
+    if (note) say(note, `Could not queue that job: ${err.message}`, "bad");
+    else console.error("opsis: queue failed:", err.message);
   }
 }
 
 function startPolling() {
   if (cockpit.timer) clearInterval(cockpit.timer);
   cockpit.timer = setInterval(async () => {
+    if (document.hidden) return;          // a hidden window asks for nothing
     if ($("#cockpit").hidden) { clearInterval(cockpit.timer); cockpit.timer = null; return; }
     const active = cockpit.jobs.some((job) => job.state === "queued" || job.state === "running");
     await refreshContinuity();
-    if (active) { await refreshJobs(); await refreshWorker(); }
+    if (active) await refreshJobs();
   }, 3000);
 }
 
@@ -882,8 +972,14 @@ function route() {
     openCockpit(match[1], match[2], match[3]).catch((error) => {
       window.__opsis_error = String(error && error.message || error);
       console.error("opsis: cockpit failed:", error && error.message, error && error.stack);
-      const meta = document.querySelector("#c-meta");
-      if (meta) meta.textContent = `could not open this part: ${error && error.message}`;
+      // Say it on the screen: a failed fetch must never leave the old layout standing.
+      show("#cockpit");
+      $("#c-tabs").hidden = true;
+      TABS.forEach((tab) => { $(`#tab-${tab}`).hidden = true; });
+      $("#c-title").textContent = "Could not open this part";
+      const meta = $("#c-meta");
+      meta.textContent = window.__opsis_error;
+      meta.className = "sub bad";
     });
   } else {
     openProject(match[1]).catch((error) => console.error("opsis: project failed:", error));
@@ -906,6 +1002,13 @@ function wire() {
 
   $("#c-collapse").onclick = () => closeSheet("beat");
   $("#c-scrim").onclick = () => closeSheet("beat");
+  $("#c-details").onclick = () => openSheet();
+  window.addEventListener("pointerup", () => {
+    if (!dragging) return;
+    dragging = false;
+    selectBeat(cockpit.selected);
+  });
+  window.addEventListener("pointercancel", () => { dragging = false; });
   $("#s-continuity").onclick = () => openContinuity();
   $("#s-scrim").onclick = () => closeSheet("cont");
 
@@ -915,12 +1018,16 @@ function wire() {
 
   document.addEventListener("keydown", (event) => {
     if ($("#cockpit").hidden) return;
-    if (event.target.matches("input, textarea, select")) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("input, textarea, select")) return;
     if (event.key === "ArrowRight" || event.key === ".") { stepBeat(1); event.preventDefault(); }
     if (event.key === "ArrowLeft" || event.key === ",") { stepBeat(-1); event.preventDefault(); }
     if (event.key === " ") {
       const video = $("#c-video");
-      if (video.paused) video.play(); else video.pause();
+      if (!video.hidden) {
+        if (video.paused) video.play().catch(() => { /* autoplay blocked */ });
+        else video.pause();
+      }
       event.preventDefault();
     }
     if (event.key === "Escape") { closeSheet(); closeEngineSheet(); }
@@ -950,7 +1057,11 @@ function wire() {
 
 wire();
 loadHealth();
-setInterval(pollEngine, 5000);
+setInterval(() => { if (!document.hidden) pollEngine(); }, 5000);
+document.addEventListener("visibilitychange", () => {
+  document.documentElement.classList.toggle("doc-hidden", document.hidden);
+  if (!document.hidden) pollEngine();
+});
 window.addEventListener("hashchange", route);
 // A rejected promise used to leave the screen blank with no clue; say it out loud.
 window.addEventListener("unhandledrejection", (event) => {
