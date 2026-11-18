@@ -126,6 +126,8 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Added**
 
+- **Focus tabs.** The cockpit is Story / Timeline / Takes / Film, one job per screen, instead of a timeline, a player, a take sheet, a job strip and an editable beat list arguing for the same space.
+- **One worker per machine.** A second worker is refused by an OS-held lock: with hotswap on, two workers used to fight over the card, and one job's "make room" stopped the server another job was rendering on.
 - **Manual directing.** Any shot's beats can now be typed by hand in the details pane, with the previous shots.json archived exactly as an automatic rewrite would leave it. No model is loaded, so it works on a machine that cannot hold a second one.
 - **Hotswap.** Only the model a job needs stays on the card: text jobs get the storyboard lane alone, motion gets ComfyUI alone, and keyframes and voice clear both. The storyboard lane is also stopped when a text job ends - measured, it holds 4.9 GB, not the 1.5 GB the code assumed.
 - **A review screen for the clips you just rendered.** The cockpit's *Review takes* link opens `/review` for that part: every beat grouped by shot, every take that exists in `takes.json` or `motion/`, a player for each, and one click to make a take the one the film uses. No filesystem paths in the page; a part with no clips says so instead of showing an empty screen.
@@ -136,16 +138,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-### 0.1.0 - 2026-11-17
-
-**Added**
-
-- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
-- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
-- Project store, config and health endpoints, and the subprocess guard.
-- Workspace adoption, a read-only timeline, and the cockpit UI with its details pane.
-- Take store: `takes.json` honoured by assemble, with the take sheet in the pane.
-
-*...and 22 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 27 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

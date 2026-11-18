@@ -110,24 +110,54 @@
         <h2 id="c-title"></h2>
         <p class="sub" id="c-meta"></p>
       </div>
-      <div class="ctxbar" id="c-actions"></div>
+      <span class="pill" id="worker-pill">worker: ?</span>
     </div>
-    <div class="jobs" id="c-jobs"></div>
-    <div class="continuity" id="c-continuity" hidden></div>
 
-    <div class="cockpit">
-      <div class="stage">
-        <video id="c-video" controls preload="metadata"></video>
-        <div class="timeline" id="c-timeline"></div>
+    <nav class="ctabs" id="c-tabs">
+      <button data-tab="story">Story</button>
+      <button data-tab="timeline">Timeline</button>
+      <button data-tab="takes">Takes</button>
+      <button data-tab="film">Film</button>
+    </nav>
+
+    <section class="ctab" id="tab-story" hidden>
+      <div class="story-head">
+        <p class="sub">What happens in each shot, in words. Write them yourself or let the
+          Director rewrite them from the book; nothing renders until you say so.</p>
+        <button id="s-director">Rewrite every shot with the Director</button>
+        <span id="s-status" class="status"></span>
       </div>
-      <aside class="pane" id="c-pane">
-        <div class="pane-head">
-          <span id="c-pane-title">Beat</span>
-          <button id="c-collapse" class="chev" title="collapse">▸</button>
+      <div class="story-grid">
+        <div id="c-shots" class="story-shots"></div>
+        <aside id="c-continuity" class="story-side"></aside>
+      </div>
+    </section>
+
+    <section class="ctab" id="tab-timeline" hidden>
+      <div class="ctxbar" id="c-actions"></div>
+      <div class="cockpit">
+        <div class="stage">
+          <video id="c-video" controls preload="metadata"></video>
+          <div class="timeline" id="c-timeline"></div>
+          <div class="jobs" id="c-jobs"></div>
         </div>
-        <div class="pane-body" id="c-pane-body"></div>
-      </aside>
-    </div>
+        <aside class="pane" id="c-pane">
+          <div class="pane-head">
+            <span id="c-pane-title">Beat</span>
+            <button id="c-collapse" class="chev" title="collapse">‹</button>
+          </div>
+          <div class="pane-body" id="c-pane-body"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="ctab" id="tab-takes" hidden>
+      <iframe id="c-takes" title="Takes" loading="lazy"></iframe>
+    </section>
+
+    <section class="ctab" id="tab-film" hidden>
+      <div id="c-film" class="film"></div>
+    </section>
   </section>
 </main>
 

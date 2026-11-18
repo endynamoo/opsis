@@ -12,6 +12,12 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Added
+- **Focus tabs.** The cockpit is Story / Timeline / Takes / Film, one job per
+  screen, instead of a timeline, a player, a take sheet, a job strip and an editable
+  beat list arguing for the same space.
+- **One worker per machine.** A second worker is refused by an OS-held lock: with
+  hotswap on, two workers used to fight over the card, and one job's "make room"
+  stopped the server another job was rendering on.
 - **Manual directing.** Any shot's beats can now be typed by hand in the details
   pane, with the previous shots.json archived exactly as an automatic rewrite
   would leave it. No model is loaded, so it works on a machine that cannot hold

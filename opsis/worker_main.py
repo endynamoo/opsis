@@ -2,6 +2,10 @@
 
 Runs outside the app. scripts/run_worker.ps1 registers it as a scheduled task so
 closing the window (or losing the editor session) cannot kill a render.
+
+One worker per machine, enforced by an OS-held lock: two workers used to start, and
+with hotswap enabled they fought over the GPU - one job's "make room for Comfy"
+stopped the very server the other job was rendering on.
 """
 from __future__ import annotations
 
@@ -25,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg.ensure_dirs()
     name = args.id or f"{socket.gethostname()}-{os.getpid()}"
     execute = executors.build(cfg)
+
+    if not worker.claim_single_instance(cfg):
+        print("another worker already owns this queue; exiting")
+        return 0
 
     if args.once:
         finished = worker.run_once(cfg, execute, name)
