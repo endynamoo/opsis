@@ -61,12 +61,12 @@ def _listening(port: int | None, host: str = "127.0.0.1") -> bool:
 
 
 def _comfy_port(cfg) -> int | None:
-    base = (cfg.paths or {}).get("comfy_url") or "http://127.0.0.1:8188"
+    base = (cfg.paths or {}).get("comfy_url") or "http://127.0.0.1:8189"
     tail = str(base).rstrip("/").rsplit(":", 1)
     try:
         return int(tail[1])
     except (IndexError, ValueError):
-        return 8188
+        return 8189
 
 
 def models(cfg, probe=None) -> dict:

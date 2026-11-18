@@ -373,3 +373,24 @@ details.director .actions{margin-top:4px}
   .engine .dot{animation:none !important}
 }
 .doc-hidden .engine .dot{animation-play-state:paused}
+
+/* Scene transport: four controls, above the picture, always the same place.
+   Stop and Play are the same size on purpose - a transport that changes width as the
+   state changes is the small thing that makes a player feel jumpy. */
+.transport{position:absolute;left:8px;right:8px;top:8px;z-index:3;display:flex;gap:6px;
+  justify-content:center;pointer-events:none}
+.transport button{pointer-events:auto;min-width:64px;padding:5px 10px;
+  font-size:var(--fs-1);background:#0d1219e6;border:1px solid var(--line2);
+  border-radius:999px;color:var(--ink);backdrop-filter:blur(3px)}
+.transport button:hover:not(:disabled){border-color:var(--acc)}
+.transport button:disabled{opacity:.42;cursor:default}
+.transport button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+
+/* Opened from disk there is no server behind the page; this is the whole explanation. */
+.boot-note{position:fixed;inset:0;z-index:100;display:flex;align-items:center;
+  justify-content:center;padding:24px;background:#0a0d12}
+.boot-card{max-width:46ch;border:1px solid var(--line2);border-radius:10px;
+  padding:18px 20px;background:#10151d}
+.boot-card h2{margin:0 0 8px;font-size:var(--fs-4)}
+.boot-card p{margin:0 0 10px;color:var(--dim);font-size:var(--fs-2);line-height:1.5}
+.boot-card a{color:var(--acc);word-break:break-all}

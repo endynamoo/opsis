@@ -33,8 +33,9 @@ import urllib.request
 from pathlib import Path
 
 from . import proc
+from .proc import ancestors, parents
 
-DEFAULT_URL = "http://127.0.0.1:8188"
+DEFAULT_URL = "http://127.0.0.1:8189"
 STARTUP_SECONDS = 180
 POLL_SECONDS = 3.0
 # A motion beat reserved 10.06 GB of the card ("Max reserved memory" in a healthy
@@ -148,6 +149,7 @@ class Supervisor:
     """Exactly one ComfyUI on a port, and an account of how one died."""
 
     def __init__(self, owner: "Comfy", *, processes=None, port_owner=None, kill=None,
+                 ancestors=None, parents=None,
                  vram_probe=None, log_path: Path | None = None,
                  min_free_mb: int = MIN_FREE_MB, clock=time.time, sleep=time.sleep,
                  poll_interval: float = POLL_SECONDS):
@@ -155,6 +157,8 @@ class Supervisor:
         self.processes = processes          # () -> [(pid, command)]
         self.port_owner = port_owner        # (port) -> pid | None
         self.kill = kill                    # (pid) -> bool
+        self.ancestors = ancestors          # (pid) -> set[int], injected for tests
+        self.parents = parents              # () -> {pid: parent}, injected for tests
         self.vram_probe = vram_probe        # () -> (free_mb, total_mb) | None
         self.log_path = Path(log_path) if log_path else None
         self.min_free_mb = int(min_free_mb)
@@ -247,12 +251,48 @@ class Supervisor:
             self.reap(keep=pid)
 
     def reap(self, keep: int | None = None) -> list[int]:
-        """Kill every ComfyUI on this port except `keep`. Returns the pids."""
+        """Kill every ComfyUI on this port except `keep` and `keep`'s own family.
+
+        A uv venv's python.exe is a trampoline: it starts the base interpreter with the
+        same command line, so the one server appears twice in a command-line match. Killing
+        "the other copy" then kills the parent of the instance that was meant to be kept,
+        and the server dies with it - TerminateProcess, exit code 4294967295, no traceback
+        in Comfy's own log, which is exactly the fingerprint of four lost renders. So the
+        whole family of the kept pid is left alone, not just the pid itself.
+        """
         killed: list[int] = []
         if self.kill is None:
             return killed
+        family = self.parents() if self.parents else {}
+        protected: set[int] = set()
+
+        def add_family(root: int) -> None:
+            """root, its ancestors and its descendants: one server, both ends.
+
+            Ancestors are added by name, descendants by walking down from root only.
+            Walking down from an ancestor would pull in every sibling process on the
+            machine, because everything's parent is an ancestor of the anchor.
+            """
+            ancestors_of_root = self.ancestors(root) if self.ancestors else set()
+            protected.add(root)
+            protected.update(ancestors_of_root)
+            below = {root}
+            grew = True
+            while grew:
+                grew = False
+                for pid, parent in family.items():
+                    if parent in below and pid not in below:
+                        below.add(pid)
+                        grew = True
+            protected.update(below)
+
+        for anchor in (keep, self.pid):
+            if anchor is not None:
+                add_family(int(anchor))
+        # Never reap the tree that is running us: the worker and its shell are family.
+        add_family(os.getpid())
         for pid, command in self.matches():
-            if pid == keep or (self.pid is not None and pid == self.pid):
+            if pid in protected:
                 continue
             try:
                 self.kill(pid)

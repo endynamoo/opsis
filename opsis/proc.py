@@ -6,6 +6,7 @@ means windowed builds never flash a console and every job has one log file.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -104,6 +105,37 @@ def processes() -> list[tuple[int, str]]:
     return found
 
 
+def parents() -> dict[int, int]:
+    """pid -> parent pid for every process. One call, used to avoid killing a family.
+
+    A uv venv's python.exe is a trampoline: it starts the base interpreter with the
+    same command line, so one server appears twice. Killing "the other copy" therefore
+    kills the parent of the instance you meant to keep, and the child dies with it.
+    """
+    if not IS_WIN:
+        return {}
+    script = ('Get-CimInstance Win32_Process | '
+              'ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)" }')
+    result = run(["powershell", "-NoProfile", "-Command", script], check=False, timeout=60)
+    table: dict[int, int] = {}
+    for line in (result.stdout or "").splitlines():
+        head, _, tail = line.partition("|")
+        if head.strip().isdigit() and tail.strip().isdigit():
+            table[int(head)] = int(tail)
+    return table
+
+
+def ancestors(pid: int, table: dict[int, int] | None = None) -> set[int]:
+    """Every ancestor of `pid`, nearest first. Empty when it cannot be read."""
+    table = parents() if table is None else table
+    seen: set[int] = set()
+    current = table.get(int(pid))
+    while current and current not in seen and current > 4:
+        seen.add(current)
+        current = table.get(current)
+    return seen
+
+
 def port_owner(port: int) -> int | None:
     """The pid listening on `port`, or None when nothing is.
 
@@ -128,7 +160,16 @@ def port_owner(port: int) -> int | None:
 
 
 def kill_pid(pid: int) -> bool:
-    """Terminate one process. True when the kill was issued (it may be gone)."""
+    """Terminate one process. True when the kill was issued (it may be gone).
+
+    Refuses to touch this process or its parents: a filter that matches by command
+    line will happily match the shell that typed it, and killing your own shell (or
+    the worker that owns the render) is a self-inflicted outage that looks exactly
+    like a crash. That mistake cost an afternoon on 2026-11-18.
+    """
+    pid = int(pid)
+    if pid <= 4 or pid in ancestors(os.getpid()) | {os.getpid()}:
+        return False
     if not IS_WIN:
         return False
     result = run(["powershell", "-NoProfile", "-Command",

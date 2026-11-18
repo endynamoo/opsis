@@ -18,7 +18,7 @@ DEFAULT_PATHS = {
     # comfy_root is the directory (main.py is in it or in ComfyUI/ under it);
     # config.json may spell it comfy_dir instead - both are accepted.
     "comfy_root": r"C:\Apps\FaradayFilm\comfy",
-    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_url": "http://127.0.0.1:8189",
     "comfy_python": r"C:\Apps\FaradayFilm\comfy\.venv\Scripts\python.exe",
     "klein_python": (
         r"C:\Users\corte\AppData\Local\Temp\opencode\klein-spike\.venv\Scripts\python.exe"
