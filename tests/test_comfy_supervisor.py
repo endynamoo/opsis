@@ -13,6 +13,8 @@ from unittest import mock
 
 from opsis import comfy
 
+DEFAULT_PORT = int(comfy.DEFAULT_URL.rsplit(":", 1)[-1])
+
 
 class FakeChild:
     """The bits of subprocess.Popen the supervisor is allowed to use."""
@@ -40,7 +42,11 @@ def answering(*replies):
     return get_json
 
 
-def comfy_process(port: int = 8188, exe: str = r"C:\comfy\.venv\Scripts\python.exe"):
+def comfy_process(port: int | None = None, exe: str = r"C:\comfy\.venv\Scripts\python.exe"):
+    # Follow the client's default rather than restating it: when Opsis moved off 8188
+    # (FaradayFilm's scripts kill whatever holds 8188) these fixtures silently stopped
+    # speaking the same port as the code under test.
+    port = DEFAULT_PORT if port is None else port
     return f'"{exe}" main.py --port {port} --disable-dynamic-vram'
 
 
@@ -101,7 +107,7 @@ class AdoptAndReapTest(SupervisorTestCase):
         killed = []
         client = self.build(
             replies=[STATS],
-            processes=lambda: [(111, comfy_process()), (444, comfy_process(port=8189))],
+            processes=lambda: [(111, comfy_process()), (444, comfy_process(port=DEFAULT_PORT + 1))],
             port_owner=lambda port: 111, kill=killed.append)
         client.ensure(timeout=1)
         self.assertEqual(killed, [])
@@ -171,7 +177,7 @@ class PreflightTest(SupervisorTestCase):
         command = spawn.call_args.args[0]
         self.assertIn("main.py", command)
         self.assertIn("--disable-dynamic-vram", command)
-        self.assertIn("8188", command)
+        self.assertIn(str(DEFAULT_PORT), command)
 
     def test_a_probe_that_cannot_run_does_not_block_the_render(self):
         spawned = FakeChild(pid=911)

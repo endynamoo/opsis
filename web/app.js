@@ -524,11 +524,30 @@ function renderFilm() {
       <button id="f-assemble" class="primary">Assemble the film</button>
       <span id="f-status" class="status"></span>
     </div>
-    ${film ? `<video controls preload="metadata"
+    ${film ? `<video id="f-video" controls preload="metadata"
         src="${mediaUrl(projectId, partId, film.name)}"></video>
+      <div class="film-transport">
+        <button id="f-play" class="mini">▶ Play the film</button>
+        <button id="f-stop" class="mini">⏹ Stop</button>
+      </div>
       <p class="sub">${escapeHtml(film.name)} · ${(film.bytes / 1048576).toFixed(1)} MB</p>`
       : `<p class="sub">No film yet. Every beat needs a take before assembling.</p>`}`;
   $("#f-assemble").onclick = () => queueJob("assemble", [partId]);
+  // The film is one continuous timeline, so it gets play and stop but no scene
+  // stepping: seeking "to the next scene" would need offsets the film does not carry.
+  const filmPlay = $("#f-play");
+  const filmStop = $("#f-stop");
+  if (filmPlay) filmPlay.onclick = () => {
+    const video = $("#f-video");
+    playVideo(undefined, video);
+    filmPlay.textContent = video && !video.paused ? "⏸ Pause" : "▶ Play the film";
+  };
+  if (filmStop) filmStop.onclick = () => {
+    const video = $("#f-video");
+    stopVideo(video);
+    if (video) video.pause();
+    filmPlay.textContent = "▶ Play the film";
+  };
 }
 
 
@@ -647,6 +666,7 @@ function selectBeat(index) {
 
   const id = $("#c-beat-id");
   if (id) id.textContent = `Shot ${String(entry.shot.i).padStart(2, "0")} · beat ${entry.beat.k + 1}`;
+  updateTransport();
   const line = $("#c-beat-line");
   if (line) line.textContent = handlingLine(entry.beat);
   const details = $("#c-details");
@@ -956,6 +976,92 @@ function stepBeat(delta) {
   selectBeat(next);
 }
 
+/* ------------------------------------------------------------- transport */
+/* A scene is a shot. Stepping beats is for fixing one beat; moving scene to scene is
+   for watching the film, so these also start playback when there is something to play. */
+
+function sceneList() {
+  const seen = new Map();
+  cockpit.flat.forEach((entry, index) => {
+    if (!seen.has(entry.shot.i)) seen.set(entry.shot.i, index);
+  });
+  return [...seen.entries()].map(([shot, index]) => ({ shot, index }));
+}
+
+function currentScene() {
+  const entry = cockpit.flat[cockpit.selected];
+  if (!entry) return -1;
+  return sceneList().findIndex((scene) => scene.shot === entry.shot.i);
+}
+
+function gotoScene(delta, { autoplay = true } = {}) {
+  const scenes = sceneList();
+  const here = currentScene();
+  if (here < 0) return;
+  const target = here + delta;
+  if (target < 0 || target >= scenes.length) return;
+  const index = scenes[target].index;
+  cockpit.anchor = index;
+  cockpit.selection = new Set([index]);
+  selectBeat(index);
+  updateTransport();
+  if (autoplay) playVideo(true);
+}
+
+function playVideo(force, element) {
+  const video = element || $("#c-video");
+  if (!video || video.hidden || !video.getAttribute("src")) return false;
+  const shouldPlay = force === undefined ? video.paused : Boolean(force);
+  if (!shouldPlay) { video.pause(); updateTransport(); return true; }
+  const started = video.play();
+  if (started && started.catch) started.catch(() => { /* autoplay policy: the play button is the fallback */ });
+  updateTransport();
+  return true;
+}
+
+function stopVideo(element) {
+  const video = element || $("#c-video");
+  if (!video) return;
+  video.pause();
+  try { video.currentTime = 0; } catch { /* metadata not loaded yet */ }
+  updateTransport();
+}
+
+function updateTransport() {
+  const video = $("#c-video");
+  const play = $("#t-play");
+  const scenes = sceneList();
+  const here = currentScene();
+  if (play) play.textContent = video && !video.paused ? "⏸ Pause" : "▶ Play";
+  const prev = $("#t-prev");
+  const next = $("#t-next");
+  if (prev) prev.disabled = here <= 0;
+  if (next) next.disabled = here < 0 || here >= scenes.length - 1;
+  const stop = $("#t-stop");
+  if (stop) stop.disabled = !video || video.hidden || !video.getAttribute("src");
+}
+
+function wireTransport() {
+  const prev = $("#t-prev");
+  const play = $("#t-play");
+  const stop = $("#t-stop");
+  const next = $("#t-next");
+  if (!prev || !play || !stop || !next) return;
+  prev.onclick = () => gotoScene(-1);
+  next.onclick = () => gotoScene(1);
+  play.onclick = () => playVideo();
+  stop.onclick = () => stopVideo();
+  const video = $("#c-video");
+  if (video && !video.dataset.wired) {
+    video.dataset.wired = "1";
+    video.addEventListener("play", updateTransport);
+    video.addEventListener("pause", updateTransport);
+    video.addEventListener("ended", updateTransport);
+    video.addEventListener("loadedmetadata", updateTransport);
+  }
+  updateTransport();
+}
+
 /* ------------------------------------------------------------------ route */
 /* #/  |  #/p/<project>  |  #/p/<project>/c/<part>/<tab> — a refresh lands where you were. */
 function setHash(hash) {
@@ -1015,6 +1121,7 @@ function wire() {
   $("#c-tabs").querySelectorAll("button").forEach((button) => {
     button.onclick = () => showTab(button.dataset.tab);
   });
+  wireTransport();
 
   document.addEventListener("keydown", (event) => {
     if ($("#cockpit").hidden) return;
@@ -1022,12 +1129,11 @@ function wire() {
     if (target instanceof Element && target.closest("input, textarea, select")) return;
     if (event.key === "ArrowRight" || event.key === ".") { stepBeat(1); event.preventDefault(); }
     if (event.key === "ArrowLeft" || event.key === ",") { stepBeat(-1); event.preventDefault(); }
+    if (event.key === "n" || event.key === "N") { gotoScene(1); event.preventDefault(); }
+    if (event.key === "b" || event.key === "B") { gotoScene(-1); event.preventDefault(); }
+    if (event.key === "s" || event.key === "S") { stopVideo(); event.preventDefault(); }
     if (event.key === " ") {
-      const video = $("#c-video");
-      if (!video.hidden) {
-        if (video.paused) video.play().catch(() => { /* autoplay blocked */ });
-        else video.pause();
-      }
+      playVideo();
       event.preventDefault();
     }
     if (event.key === "Escape") { closeSheet(); closeEngineSheet(); }

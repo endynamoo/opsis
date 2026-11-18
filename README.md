@@ -124,13 +124,16 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 ### Unreleased
 
+**Changed**
+
+- **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale listener), which killed two of our renders mid-flight with `TerminateProcess` and no traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
+
 **Added**
 
+- **Scene transport.** Above the picture: `Prev scene`, `Play`, `Stop`, `Next scene`. Moving to the next scene jumps to that shot's first beat and starts playing it, so watching the cut no longer means clicking beat by beat. Keyboard: `n` next scene, `b` previous, `s` stop, space play/pause.
+- **Play and stop on the Film tab**, next to the assembled film.
 - **Engine status in the window.** One pill answers "is it doing anything?": *Working* (with the job kind, how many targets, elapsed minutes and the queue depth), *Idle · loaded*, *Idle · unloaded*, *Error* with the failure's own message, or *Worker offline*. Everything behind it is measured - the worker heartbeat, the ports the model servers actually listen on, and the job record - never inferred from a clock. Clicking the pill opens the detail sheet: worker process, each model and its port, queue depth, the job in hand.
 - **The heartbeat ticks during a job.** It used to be written only when a job was claimed and when it finished, so a healthy worker rendering for ten minutes read as *offline* for ten minutes - the one thing you cannot learn to trust in a long batch.
-- **Focus tabs.** The cockpit is Story / Timeline / Takes / Film, one job per screen, instead of a timeline, a player, a take sheet, a job strip and an editable beat list arguing for the same space.
-- **One worker per machine.** A second worker is refused by an OS-held lock: with hotswap on, two workers used to fight over the card, and one job's "make room" stopped the server another job was rendering on.
-- **Manual directing.** Any shot's beats can now be typed by hand in the details pane, with the previous shots.json archived exactly as an automatic rewrite would leave it. No model is loaded, so it works on a machine that cannot hold a second one.
 
 ### 0.1.1 - 2026-11-17
 
@@ -138,6 +141,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 38 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 41 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

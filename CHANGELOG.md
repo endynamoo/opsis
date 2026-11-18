@@ -11,7 +11,18 @@ when that copy is stale.
 
 ## [Unreleased]
 
+### Changed
+- **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills
+  whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale
+  listener), which killed two of our renders mid-flight with `TerminateProcess` and no
+  traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
+
 ### Added
+- **Scene transport.** Above the picture: `Prev scene`, `Play`, `Stop`, `Next scene`.
+  Moving to the next scene jumps to that shot's first beat and starts playing it, so
+  watching the cut no longer means clicking beat by beat. Keyboard: `n` next scene,
+  `b` previous, `s` stop, space play/pause.
+- **Play and stop on the Film tab**, next to the assembled film.
 - **Engine status in the window.** One pill answers "is it doing anything?": *Working*
   (with the job kind, how many targets, elapsed minutes and the queue depth), *Idle ·
   loaded*, *Idle · unloaded*, *Error* with the failure's own message, or *Worker

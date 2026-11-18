@@ -34,7 +34,7 @@ from pathlib import Path
 
 from . import proc
 
-DEFAULT_URL = "http://127.0.0.1:8188"
+DEFAULT_URL = "http://127.0.0.1:8189"
 STARTUP_SECONDS = 180
 POLL_SECONDS = 3.0
 # A motion beat reserved 10.06 GB of the card ("Max reserved memory" in a healthy
