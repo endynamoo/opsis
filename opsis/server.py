@@ -10,12 +10,12 @@ import json
 import re
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, config as config_mod, continuity, ingest, jobs, ocr,
-               review, segment, store, takes, worker, workspace)
+from . import (__version__, beats as beats_mod, config as config_mod, continuity,
+               ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -274,6 +274,23 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         report = continuity.part_report(project.dir, part_id)
         report["part"] = part
         return report
+
+    # -------------------------------------------------------- manual beats
+    @app.post("/api/projects/{pid}/parts/{part_id}/shots/{shot}/beats")
+    def save_beats(pid: str, part_id: str, shot: int, beats: list[str] = Body(...)):
+        """Write a shot's beats by hand - no Director, no model.
+
+        The old `shots.json` is archived first, exactly as a Director run would,
+        and the reply says which frames and clips this change just made stale.
+        """
+        project = _load(pid)
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        try:
+            return beats_mod.save(folder, shot, beats)
+        except beats_mod.BeatError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     # ------------------------------------------------------------- jobs
     @app.get("/api/worker")

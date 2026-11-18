@@ -1,8 +1,9 @@
 """The storyboard lane: a small local model on 8091.
 
 Qwen3-4B through `llama-server`, the same lane the old pipeline used for
-storyboards and beats. It costs ~1.5 GB of VRAM, so it can share the card with a
-render; it is stopped when nothing needs it.
+storyboards and beats. Measured 4.9 GB of VRAM on this box (the context is most of it), which is a
+third of the card - so a text job stops it when it finishes instead of leaving
+it resident while motion renders.
 
 HTTP goes through injected callables so tests never start a server.
 """

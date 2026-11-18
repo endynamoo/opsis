@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from . import comfy as comfy_service
-from . import (continuity as continuity_mod, jobs, lane as lane_service, proc,
+from . import (continuity as continuity_mod, hotswap, jobs, lane as lane_service, proc,
                store, takes, workspace)
 from .pipeline import a14b, director as director_mod, ti2v
 from .pipeline.segcut import plan as plan_beats
@@ -100,7 +100,7 @@ def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
 
 # ------------------------------------------------------------- executors
 
-def keyframes(project_dir: Path, job: dict, cfg) -> str:
+def keyframes(project_dir: Path, job: dict, cfg, *, lane=None, comfy=None) -> str:
     """Render (or re-render) the keyframe for every shot the job touches."""
     folder = _workspace(project_dir, job.get("part") or "")
     project = _load(project_dir)
@@ -108,14 +108,19 @@ def keyframes(project_dir: Path, job: dict, cfg) -> str:
     shots = _shots_from_targets(folder, job["targets"])
     params = job.get("params") or {}
 
+    log = jobs.log_path(project_dir, job)
     args = _keyframe_args(folder, look, shots, params, cfg)
+    hotswap.make_room(cfg, "keyframes",
+                      lane=lane or lane_service.client(cfg, log),
+                      comfy=comfy or comfy_service.client(cfg, log),
+                      params=params, log=log)
     _run_pipeline(cfg, "klein_python", "keyframes", args,
                   jobs.log_path(project_dir, job))
     route = "q4 GGUF" if "--gguf" in args else "bf16"
     return f"keyframes: {len(shots) or 'all'} shot(s), {route}"
 
 
-def voice(project_dir: Path, job: dict, cfg) -> str:
+def voice(project_dir: Path, job: dict, cfg, *, lane=None, comfy=None) -> str:
     """Re-synthesise narration for the shots the job touches (per shot, not per beat)."""
     folder = _workspace(project_dir, job.get("part") or "")
     project = _load(project_dir)
@@ -129,6 +134,11 @@ def voice(project_dir: Path, job: dict, cfg) -> str:
         args += ["--only", ",".join(str(n) for n in shots)]
     args += ["--force"]
 
+    hotswap.make_room(cfg, "voice",
+                      lane=lane or lane_service.client(cfg, jobs.log_path(project_dir, job)),
+                      comfy=comfy or comfy_service.client(cfg, jobs.log_path(project_dir, job)),
+                      params=job.get("params") or {},
+                      log=jobs.log_path(project_dir, job))
     _run_pipeline(cfg, "chatter_python", "narration", args,
                   jobs.log_path(project_dir, job))
     return f"voice: {len(shots) or 'all'} shot(s) re-timed"
@@ -203,6 +213,8 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
 
     comfy = client or comfy_service.client(cfg, log)
     if ensure:
+        hotswap.make_room(cfg, "motion", lane=lane_service.client(cfg, log),
+                          comfy=comfy, params=params, log=log)
         comfy.ensure()
 
     shots = _shots(folder)
@@ -211,6 +223,7 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
 
     made = []
     for target in job["targets"]:
+        _abort_if_cancelled(project_dir, job["id"])
         shot_number, beat_number = _split_target(target)
         shot = by_number.get(shot_number)
         if shot is None:
@@ -362,15 +375,26 @@ def director(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
     style = params.get("style") or look.get("style") or "hand-painted cel animation"
 
     lane = lane or lane_service.client(cfg, log)
-    lane.ensure()
+    hotswap.make_room(cfg, "director", lane=lane,
+                      comfy=comfy_service.client(cfg, log), params=params, log=log)
 
-    report = director_mod.rewrite(folder / "shots.json", lane=lane, subject=subject,
-                                  style=style, only=only, force=True)
+    try:
+        report = director_mod.rewrite(folder / "shots.json", lane=lane, subject=subject,
+                                      style=style, only=only, force=True,
+                                      paragraphs=director_mod.load_paragraphs(project_dir))
+    finally:
+        # The lane holds measured 4.9 GB of VRAM on this box (context included), which
+        # competes with the renderer. Nothing needs it between text jobs.
+        lane.stop()
     if report["problems"]:
         bad = ", ".join(str(k) for k in sorted(report["problems"]))
         raise ExecutorUnavailable(
             f"the director could not fix shots {bad}; their beats were kept")
-    return f"director: {report['changed']} shot(s) rewritten"
+    grounded = report.get("grounding") or {}
+    thin = [str(k) for k, v in grounded.items()
+            if v.split("/")[0] == "0"]
+    note = f"; no shared wording in shots {', '.join(sorted(thin))}" if thin else ""
+    return f"director: {report['changed']} shot(s) rewritten{note}"
 
 
 def assemble(project_dir: Path, job: dict, cfg) -> str:

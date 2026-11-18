@@ -12,6 +12,15 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Added
+- **Manual directing.** Any shot's beats can now be typed by hand in the details
+  pane, with the previous shots.json archived exactly as an automatic rewrite
+  would leave it. No model is loaded, so it works on a machine that cannot hold
+  a second one.
+- **Hotswap.** Only the model a job needs stays on the card: text jobs get the
+  storyboard lane alone, motion gets ComfyUI alone, and keyframes and voice clear
+  both. The storyboard lane is also stopped when a text job ends - measured, it
+  holds 4.9 GB, not the 1.5 GB the code assumed.
+
 
 - **A review screen for the clips you just rendered.** The cockpit's *Review takes*
   link opens `/review` for that part: every beat grouped by shot, every take that

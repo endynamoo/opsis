@@ -28,8 +28,8 @@ class MotionConfig:
     shift: float = 8.0
     negative: str = (
         "static, worst quality, blurry, text, watermark, extra hands, extra arms, "
-        "disembodied hand, a second person, someone entering frame, cropped limb, "
-        "plain white sleeve"
+        "third arm, three hands, duplicate arms, mirrored limbs, disembodied hand, "
+        "a second person, someone entering frame, cropped limb, plain white sleeve"
     )
     use_lora: bool = True
     extra: dict = field(default_factory=dict)
@@ -126,12 +126,18 @@ def motion_prompt(style: str, subject: str, action: str, identity: str = "") -> 
     the model obliges by growing a hand in from off-frame — the sleeve of a stranger
     who is in no other frame. Naming the character and saying the action is his own
     keeps the figure intact; the negative prompt forbids the extra limbs.
+
+    Extra arms are the other failure: a beat that names two things being touched at
+    once invites a third hand, so the prompt asks for one gesture and keeps both
+    arms attached.
     """
     who = subject.strip() or "the man"
     parts = [p for p in (identity, style) if p.strip()]
     body = ". ".join(parts) if parts else "hand-painted cel animation"
-    return (f"{body}. {who} is the only person in frame and the action is performed by "
-            f"him with his own hands. ACTION: {action.strip()[:180]}")
+    return (f"{body}. {who} is the only person in frame. He has exactly two arms, both "
+            f"attached at the shoulders and visible in frame, and he performs one "
+            f"gesture with his own hands; nobody else enters the frame. "
+            f"ACTION: {action.strip()[:180]}")
 
 
 def frames_for(seconds: float, cap: int = 97) -> int:
