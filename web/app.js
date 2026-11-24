@@ -1354,7 +1354,31 @@ function route() {
 }
 
 /* ------------------------------------------------------------------ wire */
+function setRailHidden(hidden) {
+  $("#shell").classList.toggle("rail-hidden", hidden);
+  $("#rail-show").hidden = !hidden;
+  try { localStorage.setItem("opsis.rail", hidden ? "hidden" : "shown"); } catch (e) { /* private mode */ }
+}
+
+function wireRailToggle() {
+  const stored = (() => {
+    try { return localStorage.getItem("opsis.rail"); } catch (e) { return null; }
+  })();
+  setRailHidden(stored === "hidden");
+  $("#rail-toggle").onclick = () => setRailHidden(true);
+  $("#rail-show").onclick = () => setRailHidden(false);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "[" || event.ctrlKey || event.metaKey) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("input, textarea, select")) return;
+    const hidden = $("#shell").classList.contains("rail-hidden");
+    setRailHidden(!hidden);
+    event.preventDefault();
+  });
+}
+
 function wire() {
+  wireRailToggle();
   $("#rail-tabs").querySelectorAll("button").forEach((button) => {
     button.onclick = () => { rail.tab = button.dataset.rail; renderRail(); };
   });

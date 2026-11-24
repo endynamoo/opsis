@@ -132,7 +132,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Changed**
 
-- **One chapter at a time.** 191 page bundles in one scroll was a wall; the stage now carries a strip of the six chapters and shows only the chosen chapter's bundles (28 instead of 191), and the rail lists chapters with counts, expanding just the open one. Both follow you: open a part and its chapter is selected everywhere.
+- **The rail can be put away**, with `«` in its header or `[`, and comes back with `»` in the topbar; the choice is remembered. Its scrollbar is gone too: the rail still scrolls, but a panel that shows a scrollbar and one that does not looked like two different controls.
 
 ### 0.1.1 - 2026-11-17
 
@@ -146,6 +146,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
 
-*...and 50 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 51 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

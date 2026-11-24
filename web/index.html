@@ -7,9 +7,11 @@
 <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
-<div class="shell">
+<div class="shell" id="shell">
   <aside class="rail" id="rail">
-    <div class="brand"><span class="mark">ὄ</span> Opsis</div>
+    <div class="brand"><span class="mark">ὄ</span> Opsis <span class="grow"></span>
+      <button id="rail-toggle" class="rail-toggle" title="hide the sidebar ([)">«</button>
+    </div>
     <div class="side-tabs" id="rail-tabs">
       <button data-rail="films" class="on">Films</button>
       <button data-rail="parts">Parts</button>
@@ -23,6 +25,7 @@
 
   <main class="main">
     <header class="topbar">
+      <button id="rail-show" class="rail-show" hidden title="show the sidebar ([)">»</button>
       <button id="c-back" class="ghost back" title="back to the project">←</button>
       <div class="titles">
         <h2 id="c-title">Opsis</h2>

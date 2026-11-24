@@ -22,17 +22,35 @@ body{overflow:hidden}
 /* One rail, one topbar, one stage, one now bar - the shape Rhapsode proved: navigation
    stays put, the stage scrolls, and what you are working on never leaves the screen. */
 .shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100%}
+/* Pinned columns: with the rail hidden its column collapses to 0, and `main` must stay in
+   the second column rather than sliding into the empty first one. */
+.rail{grid-column:1}
+.main{grid-column:2}
+/* The rail can be put away; the grid keeps the class so the stage takes the width back. */
+.shell.rail-hidden{grid-template-columns:0 minmax(0,1fr)}
+.shell.rail-hidden .rail{display:none}
+.shell.rail-hidden .part-sheet{left:0}
 
 .rail{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);
   background:#0d1117}
-.rail .brand{padding:11px 14px 9px;font-weight:650;font-size:var(--fs-3);letter-spacing:.01em}
+.rail .brand{display:flex;align-items:center;gap:6px;padding:11px 14px 9px;
+  font-weight:650;font-size:var(--fs-3);letter-spacing:.01em}
 .rail .brand .mark{color:var(--acc);margin-right:5px}
+.rail .brand .grow{flex:1 1 auto}
+.rail-toggle,.rail-show{background:none;border:1px solid transparent;color:var(--dim2);
+  font:inherit;font-size:var(--fs-2);line-height:1;padding:2px 5px;border-radius:5px;cursor:pointer}
+.rail-toggle:hover,.rail-show:hover{color:var(--ink);border-color:var(--line2)}
+.rail-show{flex:0 0 auto;margin-right:2px}
 .side-tabs{display:flex;gap:2px;padding:0 10px 8px}
 .side-tabs button{flex:1 1 0;background:none;border:none;border-bottom:2px solid transparent;
   color:var(--dim);font-size:var(--fs-1);padding:5px 0;cursor:pointer}
 .side-tabs button:hover{color:var(--ink)}
 .side-tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
-.rail-body{overflow:auto;padding:2px 8px 8px;display:grid;gap:3px;align-content:start;min-height:0}
+.rail-body{overflow:auto;padding:2px 8px 8px;display:grid;gap:3px;align-content:start;min-height:0;
+  scrollbar-width:none;-ms-overflow-style:none}
+/* The rail scrolls if it has to, but it never wears a scrollbar: the bar was the only
+   difference between the Films panel and the Parts panel. */
+.rail-body::-webkit-scrollbar{width:0;height:0}
 .rail-row{display:grid;gap:1px;text-align:left;width:100%;padding:6px 8px;cursor:pointer;
   border:1px solid transparent;border-radius:6px;background:none;color:var(--ink)}
 .rail-row:hover{background:#131a24;border-color:var(--line)}

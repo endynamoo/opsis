@@ -80,6 +80,30 @@ class ShellTest(unittest.TestCase):
         self.assertIn("await loadProjects()", source)
 
 
+class TheRailCanBePutAwayTest(unittest.TestCase):
+    def test_the_rail_never_wears_a_scrollbar(self):
+        styles = css()
+        body = re.search(r"\.rail-body\{([^}]*)\}", styles)
+        self.assertIsNotNone(body)
+        self.assertIn("scrollbar-width:none", body.group(1))
+        self.assertIn(".rail-body::-webkit-scrollbar{width:0;height:0}", styles)
+
+    def test_the_rail_can_be_hidden_and_comes_back(self):
+        text = html()
+        self.assertIn('id="rail-toggle"', text)
+        self.assertIn('id="rail-show"', text)
+        styles = css()
+        self.assertIn(".shell.rail-hidden{grid-template-columns:0 minmax(0,1fr)}", styles)
+        # main must stay in the second column, or it slides into the empty first one
+        self.assertIn(".rail{grid-column:1}", styles)
+        self.assertIn(".main{grid-column:2}", styles)
+
+    def test_the_choice_is_remembered_and_has_a_key(self):
+        source = js()
+        self.assertIn('localStorage.setItem("opsis.rail"', source)
+        self.assertIn('event.key !== "["', source)
+
+
 class OneChapterAtATimeTest(unittest.TestCase):
     """191 bundles at once was a wall you scrolled; six titles and one chapter is a shelf."""
 
