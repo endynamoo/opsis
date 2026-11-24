@@ -144,10 +144,12 @@ def part_progress(folder: Path, part: dict | None = None) -> dict:
         return {"state": "unreadable", "scenes": 0, "filmed": 0}
     beats = [beat for shot in timeline["shots"] for beat in shot["beats"]]
     filmed = sum(1 for beat in beats if beat.get("clip"))
+    takes = sum(len(beat.get("takes") or []) for beat in beats)
     return {
         "state": "ready" if filmed and filmed == len(beats) else ("part" if filmed else "empty"),
         "scenes": len(beats),
         "filmed": filmed,
+        "takes": takes,
         "shots": len(timeline["shots"]),
         "secs": round(timeline.get("total_secs") or 0, 1),
     }

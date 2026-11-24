@@ -149,19 +149,32 @@
       const info = progressOf(part);
       const total = info ? info.scenes : 0;
       const filmed = info ? info.filmed : 0;
+      const takes = info ? (info.takes || 0) : 0;
       const stateName = info ? (filmed === 0 ? "empty" : (filmed >= total ? "ready" : "part")) : "none";
       const page = part.from ? `p. ${part.from}` : part.label || "";
       const count = Number(part.count || 0);
       const more = count > 1 ? `+${count - 1}` : "";
       const line = previews[part.id] || `${count} paragraphs`;
+      const still = info
+        ? `<img class="still" loading="lazy" alt=""
+             src="/api/projects/${encodeURIComponent(state.pid)}/parts/${encodeURIComponent(part.id)}/thumb">`
+        : "";
+      const badges = [
+        takes > 1 ? `<i class="takes">${takes} takes</i>` : "",
+        filmed && total ? `<i class="bar"><b style="width:${Math.round((filmed / total) * 100)}%"></b></i>` : "",
+      ].join("");
       return `<button class="p-tile ${stateName}" data-part="${esc(part.id)}"
           title="${esc(part.label || "")} — ${esc(line)}">
-        <span class="num">${esc(part.from || part.id)}<i>${more}</i></span>
+        <span class="frame">${still}
+          <b class="num">${esc(part.from || part.id)}<i>${more}</i></b>${badges}</span>
         <span class="line">${esc(line)}</span>
         <span class="foot"><span>${esc(page)}</span>
           <span>${total ? `${filmed}/${total} shots` : (part.count ? "not started" : "")}</span></span>
       </button>`;
     }).join("");
+    $("#board-grid").querySelectorAll(".still").forEach((image) => {
+      image.onerror = () => image.remove();      // no still yet: the tile is text, not a broken icon
+    });
     $("#board-grid").querySelectorAll("[data-part]").forEach((tile) => {
       tile.onclick = () => openPart(tile.dataset.part);
     });

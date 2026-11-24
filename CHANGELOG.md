@@ -60,6 +60,11 @@ when that copy is stale.
   paragraphs and parts.
 
 ### Added
+- **The board carries pictures.** Each part tile leads with a 320×180 still of the frame
+  that part opens on (its first keyframe, or a frame of its first take), made on the CPU and
+  cached until the source changes. A tile also carries its take count and a progress bar
+  along the bottom of the frame. Parts with nothing filmed show ruled paper instead of a
+  broken image, so an empty part reads as a page waiting, not an error.
 - **A simple mode: the board.** Opening a film now lands on a board of part tiles — the page
   number, how many pages sit behind it, the line you would read, and how much of it is filmed
   (`54/59 shots`, with a coloured edge). Six chapter tiles above it carry their own progress,

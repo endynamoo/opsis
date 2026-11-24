@@ -217,19 +217,34 @@ td.act button{padding:3px 8px;font-size:var(--fs-1)}
 .board-window .pager{margin-left:auto;display:flex;gap:4px}
 .board-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;
   gap:8px;overflow:auto;min-height:0;padding-bottom:34px}
-.p-tile{position:relative;display:grid;grid-template-rows:auto 1fr auto;gap:4px;
-  text-align:left;padding:8px 10px 7px;border:1px solid var(--line);border-left:3px solid #2b3546;
+.p-tile{position:relative;display:grid;grid-template-rows:auto auto auto;gap:5px;
+  text-align:left;padding:6px 8px 7px;border:1px solid var(--line);border-left:3px solid #2b3546;
   border-radius:8px;background:#121821;color:var(--ink);cursor:pointer;font:inherit;
   min-height:120px}
 .p-tile:hover{border-color:var(--line2)}
 .p-tile.none,.p-tile.empty{border-left-color:#2b3546}
 .p-tile.part{border-left-color:var(--warn)}
 .p-tile.ready{border-left-color:var(--ok)}
-.p-tile .num{display:flex;align-items:baseline;gap:5px;font-size:22px;font-weight:650;
-  line-height:1;font-variant-numeric:tabular-nums}
-.p-tile .num i{font-style:normal;font-size:var(--fs-1);color:var(--dim2)}
+/* A tile leads with a frame: a wall of stills reads without reading. */
+.p-tile .frame{position:relative;display:block;aspect-ratio:16/9;border-radius:5px;
+  overflow:hidden;background:#0a0e14}
+.p-tile .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  opacity:.92}
+.p-tile.empty .still{opacity:.55;filter:grayscale(.5)}
+.p-tile .num{position:absolute;left:6px;top:4px;font-size:19px;font-weight:700;line-height:1;
+  color:#fff;text-shadow:0 1px 3px #000c;font-variant-numeric:tabular-nums}
+.p-tile .num i{font-style:normal;font-size:11px;font-weight:600;opacity:.7;margin-left:3px}
+/* No still yet: the frame reads as a page waiting to be filmed, not a broken image. */
+.p-tile.none .frame,.p-tile.empty .frame{
+  background:
+    repeating-linear-gradient(180deg,#161d27 0 2px,#0f151d 2px 7px),
+    linear-gradient(180deg,#121821,#0c1118)}
+.p-tile .takes{position:absolute;right:6px;top:5px;font-style:normal;font-size:10.5px;
+  color:#eaf1ff;background:#000000a6;border-radius:4px;padding:1px 5px}
+.p-tile .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:#00000073}
+.p-tile .bar b{display:block;height:100%;background:var(--ok)}
 .p-tile .line{font-size:var(--fs-1);color:var(--dim);line-height:1.35;overflow:hidden;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;max-height:4.1em}
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:2.8em}
 .p-tile .foot{display:flex;justify-content:space-between;gap:6px;font-size:var(--fs-1);
   color:var(--dim2);font-variant-numeric:tabular-nums}
 .p-tile.ready .foot span:last-child{color:var(--ok)}

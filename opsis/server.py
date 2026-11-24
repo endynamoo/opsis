@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFi
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, beats as beats_mod, config as config_mod, continuity,
+from . import (__version__, beats as beats_mod, config as config_mod, continuity, thumbs,
                engine, ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -256,6 +256,24 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return workspace.read_timeline(folder, part)
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/projects/{pid}/parts/{part_id}/thumb")
+    def part_thumb(pid: str, part_id: str):
+        """A 320x180 still for a part tile. CPU only: the keyframe already on disk, or a
+        frame of the first take. Cached in the project until the source changes."""
+        project = _load(pid)
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        out = project.dir / "thumbs" / f"{part_id}.jpg"
+        try:
+            made = thumbs.thumb_for(folder, out, ffmpeg=str((cfg.paths or {}).get("ffmpeg") or "ffmpeg"))
+        except Exception as exc:  # noqa: BLE001 - a missing still must not break the board
+            raise HTTPException(404, f"no still for this part: {exc}") from exc
+        if made is None:
+            raise HTTPException(404, "no still for this part")
+        return FileResponse(made, media_type="image/jpeg",
+                            headers={"Cache-Control": "max-age=60"})
 
     @app.get("/api/projects/{pid}/progress")
     def project_progress(pid: str):
