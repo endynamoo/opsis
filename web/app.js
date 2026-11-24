@@ -422,12 +422,7 @@ function showTab(name) {
     if (button) button.classList.toggle("on", on);
   });
   if (name !== "timeline") closeSheet();
-  if (name === "takes") {
-    const frame = $("#c-takes");
-    const want = `/review?pid=${encodeURIComponent(cockpit.projectId)}`
-      + `&part_id=${encodeURIComponent(cockpit.partId)}`;
-    if (!frame.src || !frame.src.endsWith(want)) frame.src = want;
-  }
+  if (name === "takes") renderTakesTab();
   setHash(`#/p/${cockpit.projectId}/c/${cockpit.partId}/${name}`);
 }
 
@@ -828,6 +823,132 @@ async function refreshContinuity() {
   paintContinuity();
   paintFindingsStrip();
   if (JSON.stringify(cockpit.continuity) !== before) renderBeatPane();
+}
+
+/* ------------------------------------------------------------------ takes */
+/* Every take of the selected shot, as tiles. The review screen stays available on its own
+   URL for a wall of the whole part; this tab is for deciding, so it stays on one shot. */
+function renderTakesTab() {
+  const host = $("#k-beats");
+  if (!host || !cockpit.timeline) return;
+  const shots = cockpit.timeline.shots || [];
+  if (!cockpit.takesShot || !shots.some((shot) => shot.i === cockpit.takesShot)) {
+    cockpit.takesShot = cockpit.storyShot || (shots.length ? shots[0].i : 1);
+  }
+
+  const rail = $("#k-rail");
+  if (rail) {
+    rail.innerHTML = shots.map((shot) => {
+      const count = (shot.beats || []).reduce((sum, beat) => sum + (beat.takes || []).length, 0);
+      const cls = shot.i === cockpit.takesShot ? " on" : "";
+      return `<button class="shot-chip${cls}" data-shot="${shot.i}"
+        title="${count} take${count === 1 ? "" : "s"}">${String(shot.i).padStart(2, "0")}</button>`;
+    }).join("");
+    rail.querySelectorAll(".shot-chip").forEach((chip) => {
+      chip.onclick = () => {
+        cockpit.takesShot = Number(chip.dataset.shot);
+        renderTakesTab();
+      };
+    });
+  }
+
+  const shot = shots.find((entry) => entry.i === cockpit.takesShot);
+  const beats = (shot && shot.beats) || [];
+  const total = beats.reduce((sum, beat) => sum + (beat.takes || []).length, 0);
+  const summary = $("#k-summary");
+  if (summary) {
+    summary.textContent = shot
+      ? `Shot ${String(shot.i).padStart(2, "0")} · ${beats.length} beat`
+        + `${beats.length === 1 ? "" : "s"} · ${total} take${total === 1 ? "" : "s"}`
+      : "This part has no shots yet.";
+  }
+  if (!shot) { host.innerHTML = ""; return; }
+
+  host.innerHTML = beats.map((beat) => {
+    const takes = beat.takes || [];
+    const current = beat.current_take || 0;
+    const tiles = takes.length
+      ? takes.map((take) => {
+        const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
+        const secs = take.secs !== null && take.secs !== undefined
+          ? `${Number(take.secs).toFixed(1)} s` : "—";
+        const on = take.index === current;
+        return `<figure class="take-tile${on ? " on" : ""}${take.exists ? "" : " gone"}"
+            data-beat="${beat.k}" data-index="${take.index}"
+            title="${escapeHtml(on ? "current take" : "make this the current take")}">
+          <video data-src="${url}#t=0.4" preload="none" muted playsinline
+            data-beat="${beat.k}" data-index="${take.index}"></video>
+          <figcaption><span>take ${take.index}${on ? " · current" : ""}</span><b>${secs}</b></figcaption>
+        </figure>`;
+      }).join("")
+      : `<p class="empty">No take rendered for this beat${beat.clip
+        ? " - the clip below is the only file" : ""}.</p>`;
+    return `<article class="take-row" data-beat="${beat.k}">
+      <header>
+        <b>Beat ${beat.k}</b>
+        <span class="sub">${Number(beat.wanted_secs).toFixed(1)} s wanted${
+          beat.clip ? ` · ${escapeHtml(beat.clip)}` : " · no clip yet"}</span>
+      </header>
+      <div class="take-tiles">${tiles}</div>
+    </article>`;
+  }).join("");
+
+  host.querySelectorAll(".take-tile").forEach((tile) => {
+    tile.onclick = async () => {
+      const status = $("#k-status");
+      if (status) { status.textContent = "switching…"; status.className = "status"; }
+      try {
+        await switchTake(shot.i, Number(tile.dataset.beat), Number(tile.dataset.index));
+        if (status) {
+          status.textContent = `beat ${tile.dataset.beat} now uses take ${tile.dataset.index}`;
+          status.className = "status ok";
+        }
+        renderTakesTab();
+      } catch (error) {
+        if (status) {
+          status.textContent = `could not switch: ${error.message}`;
+          status.className = "status bad";
+        }
+      }
+    };
+  });
+
+  /* Fourteen <video> elements asking for bytes at once saturate the browser's connection
+     pool, and the next API call then waits behind them - a deep link to this tab once came
+     up blank because of exactly that. Load them a few at a time, and ask for no bytes at
+     all until the tile is worth drawing. */
+  loadTakeThumbs(host);
+}
+
+function loadTakeThumbs(host) {
+  const queue = [...host.querySelectorAll("video[data-src]")];
+  const take = () => {
+    const batch = queue.splice(0, 3);
+    batch.forEach((video) => {
+      video.preload = "metadata";
+      video.src = video.dataset.src;
+      delete video.dataset.src;
+    });
+    if (queue.length) setTimeout(take, 120);
+  };
+  take();
+}
+
+async function switchTake(shot, beat, index) {
+  const form = new FormData();
+  form.append("shot", shot);
+  form.append("beat", beat);
+  form.append("index", index);
+  const view = await api(
+    `/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/takes/current`,
+    { method: "POST", body: form });
+  const entry = cockpit.flat.find((item) => item.shot.i === shot && item.beat.k === beat);
+  if (entry && view) {
+    entry.beat.takes = view.takes || entry.beat.takes;
+    entry.beat.current_take = view.current_take;
+    entry.beat.clip = view.file || entry.beat.clip;
+  }
+  return view;
 }
 
 function renderTakes(entry) {

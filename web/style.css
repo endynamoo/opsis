@@ -394,3 +394,25 @@ details.director .actions{margin-top:4px}
 .boot-card h2{margin:0 0 8px;font-size:var(--fs-4)}
 .boot-card p{margin:0 0 10px;color:var(--dim);font-size:var(--fs-2);line-height:1.5}
 .boot-card a{color:var(--acc);word-break:break-all}
+
+/* Takes tab: the shot rail on the left, one row per beat. Native, not an embedded page. */
+.takes-head{display:flex;align-items:baseline;gap:10px;flex:0 0 auto;margin-bottom:6px}
+.takes-head .sub{margin:0}
+.takes-grid{display:grid;grid-template-columns:56px 1fr;gap:10px;flex:1 1 auto;min-height:0}
+.takes-grid .story-rail{grid-template-columns:repeat(2,1fr);gap:4px}
+.takes-beats{overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.take-row{border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;background:var(--panel)}
+.take-row header{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.take-row header b{font-size:var(--fs-2)}
+.take-row header .sub{margin:0;font-size:var(--fs-1)}
+.take-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:6px}
+.take-tile{margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;
+  background:#0d1117;cursor:pointer}
+.take-tile:hover{border-color:var(--line2)}
+.take-tile.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.take-tile.gone{opacity:.45}
+.take-tile video{display:block;width:100%;height:66px;object-fit:contain;background:#05070a}
+.take-tile figcaption{display:flex;justify-content:space-between;gap:4px;padding:2px 6px;
+  font-size:var(--fs-1);color:var(--dim2)}
+.take-tile figcaption b{color:var(--ink);font-weight:600}
+.take-tiles .empty{grid-column:1/-1;margin:0;color:var(--dim2);font-size:var(--fs-1)}

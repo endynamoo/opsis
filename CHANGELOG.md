@@ -28,6 +28,12 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **The Takes tab is part of the app now.** It used to be the review page embedded in the
+  cockpit, so the window showed a second header, a second stylesheet and a second
+  scrollbar - it read as a different application. The tab now has the shot rail and one row
+  per beat with that beat's takes as tiles: the current one is ringed, clicking a tile makes
+  it current, and a tile with no duration shows a dash rather than nothing. The review
+  screen still exists on its own URL for a wall of the whole part.
 - **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills
   whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale
   listener), which killed two of our renders mid-flight with `TerminateProcess` and no
