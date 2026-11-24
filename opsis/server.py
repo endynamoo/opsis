@@ -257,6 +257,29 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @app.get("/api/projects/{pid}/progress")
+    def project_progress(pid: str):
+        """How much of each part is filmed, for the board of tiles.
+
+        Only parts with a workspace are read; anything else is reported as untouched rather
+        than guessed at.
+        """
+        project = _load(pid)
+        workspaces = project.data.get("workspaces", {})
+        parts = {part["id"]: part for part in project.data.get("parts", [])}
+        out: dict[str, dict] = {}
+        for part_id in workspaces:
+            part = parts.get(part_id)
+            folder = workspace.workspace_for(project, part_id)
+            if folder is None:
+                continue
+            try:
+                out[part_id] = workspace.part_progress(folder, part)
+            except Exception as exc:  # noqa: BLE001 - one bad workspace must not blank the board
+                out[part_id] = {"state": "error", "scenes": 0, "filmed": 0,
+                                "detail": str(exc)[:200]}
+        return {"parts": out, "attached": len(workspaces)}
+
     @app.get("/review")
     def review_view(pid: str = "", part_id: str = ""):
         """Every take of every beat on one screen, playable, with a switch."""

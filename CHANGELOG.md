@@ -51,6 +51,13 @@ when that copy is stale.
   paragraphs and parts.
 
 ### Added
+- **A simple mode: the board.** Opening a film now lands on a board of part tiles — the page
+  number, how many pages sit behind it, the line you would read, and how much of it is filmed
+  (`54/59 shots`, with a coloured edge). Six chapter tiles above it carry their own progress,
+  and only twelve parts show at a time, so 191 parts never appear as a wall. Clicking a tile
+  opens **Words → Pictures → Film** for that part, with the takes you can click to swap. A
+  "fix something" door opens the full cockpit on that part, because a board is a front door,
+  not a repair shop.
 - **A part is a bundle of pages, not a range of numerals.** `¶105–117` told you nothing
   about what was inside it; each part now draws as a stack of sheets whose front page shows
   the paragraph you would actually read and whose `+12` says how many pages sit behind it.

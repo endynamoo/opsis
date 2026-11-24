@@ -228,11 +228,13 @@ async function createProject() {
 let current = null;
 
 function show(view) {
-  ["#launcher", "#detail", "#cockpit"].forEach((sel) => { $(sel).hidden = sel !== view; });
+  ["#launcher", "#detail", "#cockpit", "#board"].forEach((sel) => { $(sel).hidden = sel !== view; });
   const cockpitView = view === "#cockpit";
+  const boardView = view === "#board";
   $("#c-tabs").hidden = !cockpitView;
   $("#nowbar").hidden = !cockpitView;
-  $("#c-back").hidden = view !== "#cockpit";
+  $("#c-back").hidden = !(cockpitView || boardView);
+  if (boardView) return;                 // the board writes its own title and meta
   if (!cockpitView) {
     const titles = view === "#detail"
       ? [current ? current.title : "Project", current ? projectMeta(current) : ""]
@@ -271,7 +273,7 @@ function renderRail() {  const host = $("#rail-body");
       </button>`;
     }).join("");
     host.querySelectorAll("[data-film]").forEach((row) => {
-      row.onclick = () => openProject(row.dataset.film);
+      row.onclick = () => { location.hash = `#/b/${row.dataset.film}`; };
     });
     return;
   }
@@ -1318,6 +1320,17 @@ function setHash(hash) {
 
 function route() {
   const path = location.hash.replace(/^#/, "");
+  const board = path.match(/^\/b\/([^/]+)$/);
+  if (board) {
+    show("#board");
+    if (window.OpsisBoard) {
+      window.OpsisBoard.wire();
+      if (!rail.films.length) loadProjects().catch(() => {});
+      window.OpsisBoard.open(board[1])
+        .catch((error) => console.error("opsis: board failed:", error));
+    }
+    return;
+  }
   const match = path.match(/^\/p\/([^/]+)(?:\/c\/([^/]+)(?:\/([a-z]+))?)?$/);
   window.__opsis_route = path;
   if (!match) { show("#launcher"); loadProjects(); return; }
@@ -1346,6 +1359,15 @@ function wire() {
     button.onclick = () => { rail.tab = button.dataset.rail; renderRail(); };
   });
   $("#rail-new").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
+  const boardButton = $("#d-board");
+  if (boardButton) {
+    boardButton.onclick = () => {
+      if (!current) return;
+      rail.tab = "parts";
+      renderRail();
+      location.hash = `#/b/${current.id}`;
+    };
+  }
   $("#engine-pill").onclick = openEngineSheet;  $("#e-scrim").onclick = closeEngineSheet;
   $("#create").onclick = createProject;
   $("#replan").onclick = replan;
@@ -1353,6 +1375,11 @@ function wire() {
   $("#look-save").onclick = saveLook;
   $("#back").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
   $("#c-back").onclick = () => {
+    if (!$("#board").hidden && current) {
+      setHash(`#/p/${current.id}`);
+      openProject(current.id);
+      return;
+    }
     setHash(`#/p/${cockpit.projectId || current.id}`);
     openProject(cockpit.projectId || current.id);
   };

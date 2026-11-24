@@ -87,6 +87,9 @@
           <button id="back" class="ghost">← all projects</button>
           <h2 id="d-title"></h2>
           <p class="sub" id="d-meta"></p>
+          <div class="actions">
+            <button id="d-board" class="primary">Open the board</button>
+          </div>
 
           <details class="setup" id="d-setup">
             <summary>Setup — the look, the part size, the workspace</summary>
@@ -135,6 +138,39 @@
 
           <div class="chapters" id="d-chapters"></div>
         </section>
+      </main>
+
+      <main id="board" hidden class="board-main">
+        <div class="board-bar">
+          <span class="board-count" id="board-count"></span>
+          <span class="status" id="board-status"></span>
+        </div>
+        <nav class="chapter-strip" id="board-strip"></nav>
+        <div class="board-window" id="board-window"></div>
+        <div class="board-grid" id="board-grid"></div>
+        <p class="status" id="board-status"></p>
+        <button class="fix-door" id="board-fix">⚙ fix something</button>
+
+        <aside class="part-sheet" id="part-sheet">
+          <header class="part-head">
+            <button id="part-close" class="chev" title="close (Esc)">✕</button>
+            <div class="titles">
+              <h2 id="part-title"></h2>
+              <p class="sub" id="part-sub"></p>
+            </div>
+            <nav class="part-steps">
+              <button id="pstep-words" data-step="words">Words</button>
+              <button id="pstep-pictures" data-step="pictures">Pictures</button>
+              <button id="pstep-film" data-step="film">Film</button>
+            </nav>
+            <button id="part-primary" class="primary">Pictures</button>
+          </header>
+          <section class="part-body" id="part-body">
+            <div class="part-step" id="part-words"></div>
+            <div class="part-step" id="part-pictures"></div>
+            <div class="part-step" id="part-film"></div>
+          </section>
+        </aside>
       </main>
 
       <main id="cockpit" hidden class="single">
@@ -215,6 +251,7 @@
 <div class="sheet-scrim" id="e-scrim"></div>
 <aside class="pane" id="engine-sheet"></aside>
 
+<script src="/web/board.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

@@ -85,6 +85,9 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
         have = probe_seconds(clip) if clip.exists() else None
         view = takes_store.beat_view(takes_data, motion, shot["i"], k)
         current = view["takes"][view["current"]] if view["takes"] else None
+        # A clip can exist and still be unprobeable (a half-written or corrupt file); that
+        # is a bad beat, not a reason to lose the whole timeline.
+        current_secs = probe_seconds(motion / current["file"]) if current else None
         entry = by_shot.setdefault(shot["i"], {
             "i": shot["i"],
             "camera": shot.get("camera", "static"),
@@ -97,8 +100,7 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
             "wanted_secs": wanted,
             "has_keyframe": Path(image).exists(),
             "clip": current["file"] if current else None,
-            "clip_secs": (round(probe_seconds(motion / current["file"]), 3)
-                          if current else None),
+            "clip_secs": round(current_secs, 3) if current_secs is not None else None,
             "handling": _handling(wanted, have),
             "takes": view["takes"],
             "current_take": view["current"],
@@ -127,6 +129,27 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
                              if b["clip"] is None),
         "stretched": sum(1 for s in timeline_shots for b in s["beats"]
                          if b["handling"]["kind"] in ("slow", "pingpong")),
+    }
+
+
+def part_progress(folder: Path, part: dict | None = None) -> dict:
+    """How much of one part is filmed, for a board of tiles.
+
+    Cheap by design: the same read as the timeline, whose probes are cached by mtime, and
+    only the parts that have a workspace are ever asked.
+    """
+    try:
+        timeline = read_timeline(folder, part)
+    except FileNotFoundError:
+        return {"state": "unreadable", "scenes": 0, "filmed": 0}
+    beats = [beat for shot in timeline["shots"] for beat in shot["beats"]]
+    filmed = sum(1 for beat in beats if beat.get("clip"))
+    return {
+        "state": "ready" if filmed and filmed == len(beats) else ("part" if filmed else "empty"),
+        "scenes": len(beats),
+        "filmed": filmed,
+        "shots": len(timeline["shots"]),
+        "secs": round(timeline.get("total_secs") or 0, 1),
     }
 
 
