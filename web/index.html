@@ -7,191 +7,208 @@
 <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
-<header class="bar">
-  <div class="brand"><span class="mark">ὄ</span> Opsis</div>
-  <button class="engine" id="engine-pill" title="what the render engine is doing">
-    <span class="dot"></span><span class="state">checking…</span><span class="note"></span>
-  </button>
-</header>
+<div class="shell">
+  <aside class="rail" id="rail">
+    <div class="brand"><span class="mark">ὄ</span> Opsis</div>
+    <div class="side-tabs" id="rail-tabs">
+      <button data-rail="films" class="on">Films</button>
+      <button data-rail="parts">Parts</button>
+    </div>
+    <div class="rail-body" id="rail-body"></div>
+    <div class="rail-foot">
+      <button id="rail-new" class="ghost mini">+ New film</button>
+      <span id="rail-status" class="status"></span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button id="c-back" class="ghost back" title="back to the project">←</button>
+      <div class="titles">
+        <h2 id="c-title">Opsis</h2>
+        <p class="sub" id="c-meta"></p>
+      </div>
+      <nav class="view-toggle" id="c-tabs" hidden>
+        <button data-tab="story">Story</button>
+        <button data-tab="timeline">Timeline</button>
+        <button data-tab="takes">Takes</button>
+        <button data-tab="film">Film</button>
+      </nav>
+      <button class="engine" id="engine-pill" title="what the render engine is doing">
+        <span class="dot"></span><span class="state">checking…</span><span class="note"></span>
+      </button>
+    </header>
+
+    <div class="stagewrap" id="stage">
+
+      <main id="launcher">
+        <section class="panel new">
+          <h2>New film</h2>
+          <p class="sub">Drop the book, paste the text, or give a link. Text comes out either way;
+            scanned pages go through on-device OCR.</p>
+
+          <label class="drop" id="drop">
+            <input type="file" id="file" accept=".pdf,.epub,.docx,.rtf,.md,.markdown,.html,.htm,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
+            <span id="dropLabel">Drop a book here, or click to choose</span>
+          </label>
+
+          <div class="fields">
+            <label>Title <input id="title" placeholder="Faraday's Researches"></label>
+            <label>Author <input id="author" placeholder="Michael Faraday"></label>
+            <label>Paragraphs per part
+              <input id="part-size" type="number" min="1" max="200" value="13">
+              <small>the unit that gets rendered; 13 is the proven size</small>
+            </label>
+          </div>
+
+          <details>
+            <summary>or paste text</summary>
+            <textarea id="text" rows="6" placeholder="Paste the book's text here…"></textarea>
+          </details>
+          <details>
+            <summary>or fetch a link</summary>
+            <input id="url" placeholder="https://www.gutenberg.org/files/…/….txt">
+          </details>
+
+          <div class="actions">
+            <button id="create" class="primary">Make the project</button>
+            <span id="status" class="status"></span>
+          </div>
+        </section>
+
+        <section class="panel list">
+          <h2>Projects</h2>
+          <div id="projects" class="projects"></div>
+        </section>
+      </main>
+
+      <main id="detail" hidden>
+        <section class="panel">
+          <button id="back" class="ghost">← all projects</button>
+          <h2 id="d-title"></h2>
+          <p class="sub" id="d-meta"></p>
+
+          <div class="parts-control">
+            <label>Paragraphs per part
+              <input id="d-part-size" type="number" min="1" max="200">
+            </label>
+            <button id="replan">Re-plan parts</button>
+            <span id="d-status" class="status"></span>
+          </div>
+
+          <div class="attach">
+            <label>Attach a workspace
+              <input id="ws-path" placeholder="C:\Apps\FaradayFilm\batch\ch01_1-13">
+            </label>
+            <label>to part
+              <select id="ws-part"></select>
+            </label>
+            <button id="attach">Attach</button>
+            <span id="ws-status" class="status"></span>
+          </div>
+
+          <details class="director" open>
+            <summary>Director — the words every render starts from</summary>
+            <p class="sub">These belong to the project, not to the code. The director rewrites a
+              shot's beats so the action is the character's, not a camera direction on a body part.</p>
+            <label>Who is in the film
+              <input id="look-subject" placeholder="Faraday">
+            </label>
+            <label>Identity (used in keyframes and motion)
+              <textarea id="look-identity" rows="3"
+                placeholder="A distinguished man in his forties, black Regency tailcoat…"></textarea>
+            </label>
+            <label>Style
+              <textarea id="look-style" rows="2"
+                placeholder="1940s hand-drawn cel animation, warm amber tones, film grain"></textarea>
+            </label>
+            <div class="actions">
+              <button id="look-save">Save the look</button>
+              <span id="look-status" class="status"></span>
+            </div>
+          </details>
+
+          <table class="chapters" id="d-chapters"></table>
+        </section>
+      </main>
+
+      <main id="cockpit" hidden class="single">
+        <section class="panel wide">
+          <section class="ctab" id="tab-story" hidden>
+            <div class="story-head">
+              <p class="sub">What happens in each shot, in words. Write them yourself or let the
+                Director rewrite them from the book; nothing renders until you say so.</p>
+              <div class="story-tools">
+                <button id="s-continuity" class="ghost">Continuity</button>
+                <button id="s-director">Rewrite every shot</button>
+                <span id="s-status" class="status"></span>
+              </div>
+            </div>
+            <div class="story-grid">
+              <div id="c-rail" class="story-rail"></div>
+              <div id="c-shots" class="story-shots"></div>
+            </div>
+            <div class="sheet-scrim" id="s-scrim"></div>
+            <aside class="pane" id="c-continuity"></aside>
+          </section>
+
+          <section class="ctab" id="tab-timeline" hidden>
+            <div class="toolbar" id="c-actions"></div>
+            <div class="cockpit">
+              <div class="stage">
+                <div class="player">
+                  <video id="c-video" controls preload="metadata"></video>
+                  <p class="player-empty" id="c-empty" hidden></p>
+                </div>
+                <div class="timeline" id="c-timeline"></div>
+                <div class="jobline" id="c-jobs"></div>
+              </div>
+              <div class="sheet-scrim" id="c-scrim"></div>
+              <aside class="pane" id="c-pane">
+                <div class="pane-head">
+                  <span id="c-pane-title">Beat</span>
+                  <button id="c-collapse" class="chev" title="close (Esc)">✕</button>
+                </div>
+                <div class="pane-body" id="c-pane-body"></div>
+              </aside>
+            </div>
+          </section>
+
+          <section class="ctab" id="tab-takes" hidden>
+            <div class="takes-head">
+              <span class="sub" id="k-summary"></span>
+              <span class="status" id="k-status"></span>
+            </div>
+            <div class="takes-grid">
+              <div id="k-rail" class="story-rail"></div>
+              <div id="k-beats" class="takes-beats"></div>
+            </div>
+          </section>
+
+          <section class="ctab" id="tab-film" hidden>
+            <div id="c-film" class="film"></div>
+          </section>
+        </section>
+      </main>
+
+    </div>
+
+    <footer class="nowbar" id="nowbar" hidden>
+      <span class="beatbar-id" id="c-beat-id">nothing selected</span>
+      <span class="beatbar-line" id="c-beat-line">click a beat to select it</span>
+      <div class="transport" id="c-transport" role="group" aria-label="scene transport">
+        <button id="t-prev" class="mini" title="previous scene (b)">⏮ Scene</button>
+        <button id="t-play" class="mini" title="play or pause (space)">▶ Play</button>
+        <button id="t-stop" class="mini" title="stop (s)">⏹ Stop</button>
+        <button id="t-next" class="mini" title="next scene, and play it (n)">Scene ⏭</button>
+      </div>
+      <button id="c-details" class="mini" disabled>takes</button>
+    </footer>
+  </main>
+</div>
 
 <div class="sheet-scrim" id="e-scrim"></div>
 <aside class="pane" id="engine-sheet"></aside>
-
-<main id="launcher">
-  <section class="panel new">
-    <h2>New film</h2>
-    <p class="sub">Drop the book, paste the text, or give a link. Text comes out either way;
-      scanned pages go through on-device OCR.</p>
-
-    <label class="drop" id="drop">
-      <input type="file" id="file" accept=".pdf,.epub,.docx,.rtf,.md,.markdown,.html,.htm,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
-      <span id="dropLabel">Drop a book here, or click to choose</span>
-    </label>
-
-    <div class="fields">
-      <label>Title <input id="title" placeholder="Faraday's Researches"></label>
-      <label>Author <input id="author" placeholder="Michael Faraday"></label>
-      <label>Paragraphs per part
-        <input id="part-size" type="number" min="1" max="200" value="13">
-        <small>the unit that gets rendered; 13 is the proven size</small>
-      </label>
-    </div>
-
-    <details>
-      <summary>or paste text</summary>
-      <textarea id="text" rows="6" placeholder="Paste the book's text here…"></textarea>
-    </details>
-    <details>
-      <summary>or fetch a link</summary>
-      <input id="url" placeholder="https://www.gutenberg.org/files/…/….txt">
-    </details>
-
-    <div class="actions">
-      <button id="create" class="primary">Make the project</button>
-      <span id="status" class="status"></span>
-    </div>
-  </section>
-
-  <section class="panel list">
-    <h2>Projects</h2>
-    <div id="projects" class="projects"></div>
-  </section>
-</main>
-
-<main id="detail" hidden>
-  <section class="panel">
-    <button id="back" class="ghost">← all projects</button>
-    <h2 id="d-title"></h2>
-    <p class="sub" id="d-meta"></p>
-
-    <div class="parts-control">
-      <label>Paragraphs per part
-        <input id="d-part-size" type="number" min="1" max="200">
-      </label>
-      <button id="replan">Re-plan parts</button>
-      <span id="d-status" class="status"></span>
-    </div>
-
-    <div class="attach">
-      <label>Attach a workspace
-        <input id="ws-path" placeholder="C:\Apps\FaradayFilm\batch\ch01_1-13">
-      </label>
-      <label>to part
-        <select id="ws-part"></select>
-      </label>
-      <button id="attach">Attach</button>
-      <span id="ws-status" class="status"></span>
-    </div>
-
-    <details class="director" open>
-      <summary>Director — the words every render starts from</summary>
-      <p class="sub">These belong to the project, not to the code. The director rewrites a
-        shot's beats so the action is the character's, not a camera direction on a body part.</p>
-      <label>Who is in the film
-        <input id="look-subject" placeholder="Faraday">
-      </label>
-      <label>Identity (used in keyframes and motion)
-        <textarea id="look-identity" rows="3"
-          placeholder="A distinguished man in his forties, black Regency tailcoat…"></textarea>
-      </label>
-      <label>Style
-        <textarea id="look-style" rows="2"
-          placeholder="1940s hand-drawn cel animation, warm amber tones, film grain"></textarea>
-      </label>
-      <div class="actions">
-        <button id="look-save">Save the look</button>
-        <span id="look-status" class="status"></span>
-      </div>
-    </details>
-
-    <table class="chapters" id="d-chapters"></table>
-  </section>
-</main>
-
-<main id="cockpit" hidden class="single">
-  <section class="panel wide">
-    <div class="cockpit-head">
-      <button id="c-back" class="ghost back" title="back to the project">← project</button>
-      <div class="titles">
-        <h2 id="c-title"></h2>
-        <p class="sub" id="c-meta"></p>
-      </div>
-    </div>
-
-    <nav class="ctabs" id="c-tabs">
-      <button data-tab="story">Story</button>
-      <button data-tab="timeline">Timeline</button>
-      <button data-tab="takes">Takes</button>
-      <button data-tab="film">Film</button>
-    </nav>
-
-    <section class="ctab" id="tab-story" hidden>
-      <div class="story-head">
-        <p class="sub">What happens in each shot, in words. Write them yourself or let the
-          Director rewrite them from the book; nothing renders until you say so.</p>
-        <div class="story-tools">
-          <button id="s-continuity" class="ghost">Continuity</button>
-          <button id="s-director">Rewrite every shot</button>
-          <span id="s-status" class="status"></span>
-        </div>
-      </div>
-      <div class="story-grid">
-        <div id="c-rail" class="story-rail"></div>
-        <div id="c-shots" class="story-shots"></div>
-      </div>
-      <div class="sheet-scrim" id="s-scrim"></div>
-      <aside class="pane" id="c-continuity"></aside>
-    </section>
-
-    <section class="ctab" id="tab-timeline" hidden>
-      <div class="toolbar" id="c-actions"></div>
-      <div class="beatbar">
-        <span class="beatbar-id" id="c-beat-id">nothing selected</span>
-        <span class="beatbar-line" id="c-beat-line">click a beat to select it</span>
-        <button id="c-details" class="mini" disabled>takes</button>
-      </div>
-      <div class="cockpit">
-        <div class="stage">
-          <div class="player">
-            <div class="transport" id="c-transport" role="group" aria-label="scene transport">
-              <button id="t-prev" class="mini" title="previous scene (b)">⏮ Scene</button>
-              <button id="t-play" class="mini" title="play or pause (space)">▶ Play</button>
-              <button id="t-stop" class="mini" title="stop (s)">⏹ Stop</button>
-              <button id="t-next" class="mini" title="next scene, and play it (n)">Scene ⏭</button>
-            </div>
-            <video id="c-video" controls preload="metadata"></video>
-            <p class="player-empty" id="c-empty" hidden></p>
-          </div>
-          <div class="timeline" id="c-timeline"></div>
-          <div class="jobline" id="c-jobs"></div>
-        </div>
-        <div class="sheet-scrim" id="c-scrim"></div>
-        <aside class="pane" id="c-pane">
-          <div class="pane-head">
-            <span id="c-pane-title">Beat</span>
-            <button id="c-collapse" class="chev" title="close (Esc)">✕</button>
-          </div>
-          <div class="pane-body" id="c-pane-body"></div>
-        </aside>
-      </div>
-    </section>
-
-    <section class="ctab" id="tab-takes" hidden>
-      <div class="takes-head">
-        <span class="sub" id="k-summary"></span>
-        <span class="status" id="k-status"></span>
-      </div>
-      <div class="takes-grid">
-        <div id="k-rail" class="story-rail"></div>
-        <div id="k-beats" class="takes-beats"></div>
-      </div>
-    </section>
-
-    <section class="ctab" id="tab-film" hidden>
-      <div id="c-film" class="film"></div>
-    </section>
-  </section>
-</main>
 
 <script src="/web/app.js"></script>
 </body>

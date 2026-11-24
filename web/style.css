@@ -16,7 +16,67 @@
 html,body{height:100%}
 html,body{margin:0;background:var(--bg);color:var(--ink);
   font:var(--fs-2)/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
-body{display:flex;flex-direction:column;overflow:hidden}
+body{overflow:hidden}
+
+/* --------------------------------------------------------------- shell */
+/* One rail, one topbar, one stage, one now bar - the shape Rhapsode proved: navigation
+   stays put, the stage scrolls, and what you are working on never leaves the screen. */
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100%}
+
+.rail{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);
+  background:#0d1117}
+.rail .brand{padding:11px 14px 9px;font-weight:650;font-size:var(--fs-3);letter-spacing:.01em}
+.rail .brand .mark{color:var(--acc);margin-right:5px}
+.side-tabs{display:flex;gap:2px;padding:0 10px 8px}
+.side-tabs button{flex:1 1 0;background:none;border:none;border-bottom:2px solid transparent;
+  color:var(--dim);font-size:var(--fs-1);padding:5px 0;cursor:pointer}
+.side-tabs button:hover{color:var(--ink)}
+.side-tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
+.rail-body{overflow:auto;padding:2px 8px 8px;display:grid;gap:3px;align-content:start;min-height:0}
+.rail-row{display:grid;gap:1px;text-align:left;width:100%;padding:6px 8px;cursor:pointer;
+  border:1px solid transparent;border-radius:6px;background:none;color:var(--ink)}
+.rail-row:hover{background:#131a24;border-color:var(--line)}
+.rail-row.on{background:#161f2c;border-color:var(--acc)}
+.rail-row .t{font-size:var(--fs-2);font-weight:600;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.rail-row .m{font-size:var(--fs-1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.rail-row.chapter{padding:8px 8px 2px;cursor:default;color:var(--dim2);font-size:var(--fs-1);
+  letter-spacing:.04em;text-transform:uppercase}
+.rail-row.chapter:hover{background:none;border-color:transparent}
+.rail-foot{flex:0 0 auto;border-top:1px solid var(--line);padding:8px 10px;display:flex;
+  align-items:center;gap:8px}
+
+.main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0}
+
+.topbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);
+  background:#111620;min-width:0}
+.topbar .back{border:0;background:none;color:var(--dim);padding:2px 4px}
+.topbar .titles{min-width:0;flex:1 1 auto}
+.topbar h2{margin:0;font-size:var(--fs-3);font-weight:650;line-height:1.25;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .sub{margin:0;font-size:var(--fs-1);color:var(--dim);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.view-toggle{display:flex;gap:1px;margin-left:auto;background:#0e131a;border:1px solid var(--line);
+  border-radius:7px;padding:2px}
+.view-toggle button{background:none;border:none;color:var(--dim);font-size:var(--fs-1);
+  padding:4px 10px;border-radius:5px;cursor:pointer}
+.view-toggle button:hover{color:var(--ink)}
+.view-toggle button.on{background:#1b2432;color:var(--ink)}
+
+.stagewrap{overflow:auto;min-height:0;min-width:0}
+.stagewrap main{width:100%;max-width:1180px;margin:0 auto;padding:12px 14px;
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
+.stagewrap main.single{overflow:hidden;height:100%;padding:8px 10px;grid-template-columns:1fr}
+@media (max-width:900px){.stagewrap main{grid-template-columns:1fr}}
+
+.nowbar{display:flex;align-items:center;gap:10px;padding:6px 12px;border-top:1px solid var(--line);
+  background:#111620;min-width:0}
+.nowbar .beatbar-id{font-weight:600;font-size:var(--fs-2);white-space:nowrap}
+.nowbar .beatbar-line{color:var(--dim);font-size:var(--fs-1);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+.nowbar .transport{display:flex;gap:4px;flex:0 0 auto}
+.nowbar #c-details{flex:0 0 auto}
 
 /* --------------------------------------------------------------- chrome */
 .bar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:8px 14px;
@@ -24,10 +84,10 @@ body{display:flex;flex-direction:column;overflow:hidden}
 .brand{font-weight:650;font-size:var(--fs-3);letter-spacing:.01em}
 .brand .mark{color:var(--acc);margin-right:5px}
 
-main{flex:1 1 auto;min-height:0;overflow:auto;width:100%;max-width:1180px;margin:0 auto;
+.stagewrap main{flex:1 1 auto;min-height:0;overflow:auto;width:100%;max-width:1180px;margin:0 auto;
   padding:12px 14px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
-main.single{overflow:hidden;padding:8px 10px;grid-template-columns:1fr}
-@media (max-width:900px){main{grid-template-columns:1fr}}
+.stagewrap main.single{overflow:hidden;padding:8px 10px;grid-template-columns:1fr}
+@media (max-width:900px){.stagewrap main{grid-template-columns:1fr}}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .panel h2{margin:0 0 3px;font-size:var(--fs-3);font-weight:650}
@@ -91,24 +151,8 @@ td.act button{padding:3px 8px;font-size:var(--fs-1)}
 .panel.wide{grid-column:1/-1}
 main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-height:0}
 
-/* One line: where you are, and how big this part is. The engine pill in the
-   header already says whether the worker is alive, so there is no second pill. */
-.cockpit-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-width:0;margin-bottom:6px}
-.cockpit-head .back{flex:0 0 auto;border:0;background:none;color:var(--dim);
-  padding:2px 4px;margin:0;font-size:var(--fs-1)}
-.cockpit-head .back:hover{color:var(--ink)}
-.cockpit-head .titles{min-width:0;flex:1 1 auto}
-.cockpit-head h2{margin:0;font-size:var(--fs-4);line-height:1.2;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cockpit-head .sub{margin:1px 0 0;font-size:var(--fs-1);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-.ctabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 8px;flex:0 0 auto}
-.ctabs button{background:none;border:none;border-bottom:2px solid transparent;color:var(--dim);
-  padding:6px 12px;font:inherit;font-size:var(--fs-2);cursor:pointer;border-radius:0}
-.ctabs button:hover{color:var(--ink)}
-.ctabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
-
+/* The view toggle and the topbar titles took over what the cockpit header and the tab
+   strip used to do; their rules are gone with them. */
 .ctab{height:100%;min-height:0;display:flex;flex-direction:column;position:relative;
   flex:1 1 auto}
 .ctab[hidden]{display:none}
@@ -141,13 +185,13 @@ main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-heigh
 
 /* The lane must never shrink: a 195 px player used to squeeze it to 2 px and the
    one control this tab exists for disappeared below the fold. */
-.timeline{flex:0 0 auto;border:1px solid var(--line);border-radius:var(--r);
-  background:#0a0d12;overflow:hidden}
-.tl-ruler{height:18px;position:relative;border-bottom:1px solid var(--line);
+.timeline{flex:1 1 auto;min-height:96px;border:1px solid var(--line);border-radius:var(--r);
+  background:#0a0d12;overflow:hidden;display:flex;flex-direction:column}
+.tl-ruler{flex:0 0 auto;height:18px;position:relative;border-bottom:1px solid var(--line);
   font:var(--fs-1)/18px ui-monospace,Consolas,monospace;color:var(--dim2);
   font-variant-numeric:tabular-nums}
 .tl-ruler span{position:absolute;top:0;padding-left:4px}
-.tl-lane{display:flex;height:52px;position:relative}
+.tl-lane{display:flex;flex:1 1 auto;min-height:52px;position:relative}
 .tl-beat{position:relative;height:100%;border-right:1px solid #0b0f15;overflow:hidden;
   background:#1e2634;cursor:pointer;display:flex;align-items:flex-end;
   touch-action:none;user-select:none}
@@ -216,18 +260,10 @@ main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-heigh
 .pane .empty.bad{color:var(--bad)}
 
 /* -------------------------------------------------------------- takes */
-.takes{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 12px;
-  border-bottom:1px solid #171d27}
-.takes .empty{grid-column:1/-1;color:var(--dim2);font-size:var(--fs-1);margin:0}
-.take{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#0d1117;
-  cursor:pointer}
-.take:hover{border-color:var(--line2)}
-.take.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
-.take.gone{opacity:.45}
-.take video{display:block;width:100%;height:62px;object-fit:cover;background:#05070a}
-.take .meta{display:flex;justify-content:space-between;gap:4px;padding:2px 6px;
-  font-size:var(--fs-1);color:#a3adba}
-.take .meta b{color:var(--ink);font-weight:600}
+/* Picking a take happens in the Takes tab; the beat sheet links to it rather than
+   repeating the grid. */
+.takes-line{display:flex;align-items:center;gap:8px}
+.takes-line .mini{margin-left:auto}
 
 /* ------------------------------------------------------------ director */
 details.director{margin:2px 0 12px;border:1px solid var(--line);border-radius:var(--r);
@@ -379,6 +415,9 @@ details.director .actions{margin-top:4px}
    state changes is the small thing that makes a player feel jumpy. */
 .transport{position:absolute;left:8px;right:8px;top:8px;z-index:3;display:flex;gap:6px;
   justify-content:center;pointer-events:none}
+/* In the now bar it sits in the flow: the overlay form is for the player only. */
+.nowbar .transport{position:static;left:auto;right:auto;top:auto;pointer-events:auto;
+  justify-content:flex-start}
 .transport button{pointer-events:auto;min-width:64px;padding:5px 10px;
   font-size:var(--fs-1);background:#0d1219e6;border:1px solid var(--line2);
   border-radius:999px;color:var(--ink);backdrop-filter:blur(3px)}
