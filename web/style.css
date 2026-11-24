@@ -41,9 +41,15 @@ body{overflow:hidden}
   white-space:nowrap}
 .rail-row .m{font-size:var(--fs-1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
-.rail-row.chapter{padding:8px 8px 2px;cursor:default;color:var(--dim2);font-size:var(--fs-1);
-  letter-spacing:.04em;text-transform:uppercase}
-.rail-row.chapter:hover{background:none;border-color:transparent}
+.rail-row.chapter{padding:6px 8px;cursor:pointer;color:var(--dim);font-size:var(--fs-2);
+  display:flex;align-items:baseline;gap:6px;text-transform:none;letter-spacing:0}
+.rail-row.chapter .t{font-size:var(--fs-2);font-weight:500;color:var(--dim);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail-row.chapter .m{margin-left:auto;font-size:var(--fs-1);color:var(--dim2);
+  font-variant-numeric:tabular-nums}
+.rail-row.chapter:hover{background:#131a24;border-color:var(--line)}
+.rail-row.chapter.open{color:var(--ink);border-color:var(--line2);background:#131a24}
+.rail-row.chapter.open .t{color:var(--ink);font-weight:600}
 .rail-foot{flex:0 0 auto;border-top:1px solid var(--line);padding:8px 10px;display:flex;
   align-items:center;gap:8px}
 
@@ -86,7 +92,10 @@ body{overflow:hidden}
 
 .stagewrap main{flex:1 1 auto;min-height:0;overflow:auto;width:100%;max-width:1180px;margin:0 auto;
   padding:12px 14px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
-.stagewrap main.single{overflow:hidden;padding:8px 10px;grid-template-columns:1fr}
+.stagewrap main.single{overflow:hidden;padding:8px 10px;grid-template-columns:1fr;min-height:0}
+/* A grid item defaults to min-width:auto, so the six-tab chapter strip pushed the panel
+   wider than the window instead of scrolling inside it. */
+.stagewrap main>*{min-width:0}
 @media (max-width:900px){.stagewrap main{grid-template-columns:1fr}}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
@@ -134,40 +143,41 @@ button:disabled{opacity:.45;cursor:default}
 .parts-control{display:flex;align-items:end;gap:10px;margin:4px 0 12px;flex-wrap:wrap}
 .parts-control label{font-size:var(--fs-1);color:var(--dim);display:grid;gap:3px}
 .parts-control input{width:84px}
-/* Chapters are shelves of page bundles, not table rows: a fixed table forced the bundles
-   into one narrow column beside 400 px of empty numerals. */
-#d-chapters{display:grid;gap:16px}
-.chapter-block>header{display:flex;align-items:baseline;gap:10px;margin-bottom:6px;
-  padding-bottom:4px;border-bottom:1px solid var(--line)}
-.chapter-block>header b{font-size:var(--fs-3);font-weight:650}
-.chapter-block>header .sub{margin:0;font-size:var(--fs-1)}
+/* Chapters are a strip of six, not six shelves at once: one chapter's bundles are enough
+   to choose from, and the other five are one click away. */
+.chapter-strip{display:flex;flex-wrap:wrap;gap:2px;margin:0 0 10px}
+.chapter-tab{display:flex;align-items:baseline;gap:6px;white-space:nowrap;cursor:pointer;
+  background:none;border:1px solid transparent;border-bottom:2px solid transparent;
+  border-radius:0;color:var(--dim);font:inherit;font-size:var(--fs-2);padding:5px 9px}
+.chapter-tab:hover{color:var(--ink)}
+.chapter-tab.on{color:var(--ink);border-bottom-color:var(--acc);background:#131a24}
+.chapter-tab i{font-style:normal;font-size:var(--fs-1);color:var(--dim2);
+  font-variant-numeric:tabular-nums}
 .bundles{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
 
 /* A part as a stack of pages, so a bundle is something you recognise rather than a range
    of numerals. Two sheets behind the face, offset down and right. */
-.bundle{position:relative;display:block;border:0;background:none;padding:0 7px 7px 0;
+.bundle{position:relative;display:block;border:0;background:none;padding:0 6px 6px 0;
   cursor:pointer;text-align:left;width:100%;font:inherit;color:var(--ink)}
 .bundle .sheet{position:absolute;border:1px solid var(--line);border-radius:6px;
   background:#0d1219}
-.bundle .s1{inset:3px 4px 4px 3px;border-color:#28313f}
-.bundle .s2{inset:6px 0 0 6px;background:#0b1017;border-color:#222a37}
-.bundle .face{position:relative;display:grid;gap:2px;border:1px solid var(--line2);
-  border-radius:6px;background:#121820;padding:5px 8px;min-height:52px}
+.bundle .s1{inset:2px 4px 4px 2px;border-color:#28313f}
+.bundle .s2{inset:4px 0 0 4px;background:#0b1017;border-color:#222a37}
+.bundle .face{position:relative;display:grid;gap:1px;border:1px solid var(--line2);
+  border-radius:6px;background:#121820;padding:4px 7px 5px;min-height:44px}
 .bundle:hover .face{border-color:var(--acc)}
 .bundle.on .face{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
-.bundle.attached .face{background:#131c26}
+.bundle.attached .face{background:#131c26;border-left:2px solid var(--acc)}
 .bundle .head{display:flex;align-items:baseline;gap:6px;font-size:var(--fs-1);
   color:var(--dim)}
-.bundle .head b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.bundle .head b{color:var(--ink);font-weight:650;font-size:var(--fs-2);
+  font-variant-numeric:tabular-nums}
 .bundle .head i{margin-left:auto;font-style:normal;color:var(--dim2);font-size:var(--fs-1)}
-.bundle .line{font-size:var(--fs-1);color:var(--dim);line-height:1.35;
+.bundle .line{font-size:var(--fs-1);color:var(--dim);line-height:1.3;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.bundle .act{margin-top:2px;font-size:var(--fs-1);color:var(--dim2)}
-.bundle.attached .act{color:var(--acc)}
 /* In the rail the bundles are a list: one line of preview is enough. */
-.rail-body .bundle .face{min-height:42px;padding:4px 7px}
+.rail-body .bundle .face{min-height:38px;padding:3px 6px 4px}
 .rail-body .bundle .line{-webkit-line-clamp:1}
-.rail-body .bundle .act{display:none}
 
 .attach{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:4px 0 12px}
 .attach label{font-size:var(--fs-1);color:var(--dim);display:grid;gap:3px}

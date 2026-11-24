@@ -80,6 +80,30 @@ class ShellTest(unittest.TestCase):
         self.assertIn("await loadProjects()", source)
 
 
+class OneChapterAtATimeTest(unittest.TestCase):
+    """191 bundles at once was a wall you scrolled; six titles and one chapter is a shelf."""
+
+    def test_the_rail_expands_only_the_open_chapter(self):
+        source = js()
+        body = source[source.index("function renderRail()"):source.index("function partCard(")]
+        self.assertIn("rail.chapter", body)
+        self.assertIn('data-chapter="', body)
+        self.assertIn("if (!open) return;", body)
+
+    def test_the_stage_shows_a_chapter_strip(self):
+        source = js()
+        self.assertIn("chapter-strip", source)
+        self.assertIn("chapter-tab", source)
+
+    def test_opening_a_part_selects_its_chapter_everywhere(self):
+        source = js()
+        self.assertIn("rail.chapter = opened.chapter", source)
+
+    def test_a_grid_item_may_not_be_widened_by_a_nowrap_strip(self):
+        styles = css()
+        self.assertIn(".stagewrap main>*{min-width:0}", styles)
+
+
 class OneHomeForTakesTest(unittest.TestCase):
     """A decision with two homes has one of them out of date."""
 

@@ -130,6 +130,10 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 - **Opening `web/index.html` from disk now explains itself.** That page has no server behind it, so nothing loads and no clip plays - which reads as a broken app. It says so, gives the address that works, and names the scheduled task that serves it.
 - **One click to open the app.** `scripts/install_shortcut.ps1` puts *Opsis* on the desktop and in the start menu; it starts the server task if needed, then opens the app. Double-clicking `index.html` was the natural thing to try, and it was the wrong thing to try.
 
+**Changed**
+
+- **One chapter at a time.** 191 page bundles in one scroll was a wall; the stage now carries a strip of the six chapters and shows only the chosen chapter's bundles (28 instead of 191), and the rail lists chapters with counts, expanding just the open one. Both follow you: open a part and its chapter is selected everywhere.
+
 ### 0.1.1 - 2026-11-17
 
 **Changed**
@@ -141,9 +145,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 **Added**
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
-- Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
-- Project store, config and health endpoints, and the subprocess guard.
 
-*...and 45 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 49 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

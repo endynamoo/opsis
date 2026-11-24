@@ -49,6 +49,12 @@ class PartPreviewTest(unittest.TestCase):
         previews = _part_previews(long_chapters, [PARTS[0]], limit=80)
         self.assertLessEqual(len(previews["ch00-p1"]), 80)
 
+    def test_gutenberg_italics_are_not_shown_as_markup(self):
+        chapters = [{"id": "ch00", "paragraphs": [
+            {"n": 1, "start": 0, "text": "268. _Tension._--When a *voltaic* battery"}]}]
+        previews = _part_previews(chapters, [PARTS[0]])
+        self.assertEqual(previews["ch00-p1"], "268. Tension.--When a voltaic battery")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,10 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **One chapter at a time.** 191 page bundles in one scroll was a wall; the stage now carries
+  a strip of the six chapters and shows only the chosen chapter's bundles (28 instead of 191),
+  and the rail lists chapters with counts, expanding just the open one. Both follow you: open
+  a part and its chapter is selected everywhere.
 - **The Takes tab is part of the app now.** It used to be the review page embedded in the
   cockpit, so the window showed a second header, a second stylesheet and a second
   scrollbar - it read as a different application. The tab now has the shot rail and one row
@@ -38,6 +42,13 @@ when that copy is stale.
   whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale
   listener), which killed two of our renders mid-flight with `TerminateProcess` and no
   traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
+
+### Removed
+- **The action word on a bundle.** `attach` sat on every card and said what the whole card
+  already does; the tooltip names it, an attached part is marked by an accent edge, and
+  clicking a bare bundle opens Setup with the workspace field waiting.
+- **Duplicated counts in the project header** — the topbar already carries chapters,
+  paragraphs and parts.
 
 ### Added
 - **A part is a bundle of pages, not a range of numerals.** `¶105–117` told you nothing

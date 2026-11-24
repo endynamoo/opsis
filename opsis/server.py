@@ -47,6 +47,8 @@ def _part_previews(chapters: list[dict], parts: list[dict], limit: int = 120) ->
         table = text_by_chapter.get(part.get("chapter"), {})
         opening = table.get(part.get("from"))
         if opening:
+            # Gutenberg carries italics as _x_; the card is a page, not markup.
+            opening = opening.replace("_", "").replace("*", "")
             previews[part.get("id")] = opening[:limit]
     return previews
 
