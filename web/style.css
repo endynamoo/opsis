@@ -139,6 +139,9 @@ table.chapters th{text-align:left;color:var(--dim2);font-weight:500;font-size:va
   padding:4px 6px;border-bottom:1px solid var(--line)}
 table.chapters td{padding:4px 6px;border-bottom:1px solid #171d27;vertical-align:top}
 table.chapters td.num{color:var(--dim);text-align:right}
+table.chapters td:last-child{display:flex;flex-wrap:wrap;gap:4px 8px}
+.part{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
 
 .attach{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:4px 0 12px}
 .attach label{font-size:var(--fs-1);color:var(--dim);display:grid;gap:3px}
@@ -148,6 +151,13 @@ td.act{text-align:right;white-space:nowrap}
 td.act button{padding:3px 8px;font-size:var(--fs-1)}
 
 /* ---------------------------------------------------------- cockpit */
+/* Rare settings sit behind one disclosure; the part table is the stage. */
+.setup{margin:6px 0 12px;border:1px solid var(--line);border-radius:var(--r);
+  padding:8px 10px;background:#11161e}
+.setup summary{color:var(--ink);font-size:var(--fs-2)}
+.setup[open] summary{margin-bottom:8px}
+.setup label{font-size:var(--fs-1);color:var(--dim);display:grid;gap:3px;margin-bottom:8px}
+.setup textarea{width:100%}
 .panel.wide{grid-column:1/-1}
 main.single .panel.wide{height:100%;display:flex;flex-direction:column;min-height:0}
 

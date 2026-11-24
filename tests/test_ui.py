@@ -21,8 +21,12 @@ class CockpitLayoutTest(unittest.TestCase):
         css = read("style.css")
         rule = re.search(r"\.timeline\{([^}]*)\}", css)
         self.assertIsNotNone(rule)
-        self.assertIn("flex:0 0 auto", rule.group(1))
-        self.assertIn(".tl-lane", css)
+        # It grows into the space it has, but never below a usable height.
+        self.assertIn("flex:1 1 auto", rule.group(1))
+        self.assertIn("min-height:96px", rule.group(1))
+        lane = re.search(r"\.tl-lane\{([^}]*)\}", css)
+        self.assertIsNotNone(lane)
+        self.assertIn("min-height:52px", lane.group(1))
 
     def test_the_four_focus_tabs_are_declared_once(self):
         html = read("index.html")

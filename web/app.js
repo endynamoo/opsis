@@ -357,13 +357,13 @@ function renderChapters(p) {
     const cells = parts.map((part) => {
       const attached = Boolean((p.workspaces || {})[part.id]);
       const action = attached
-        ? `<button data-open="${part.id}">open</button>`
-        : `<button data-pick="${part.id}">attach</button>`;
-      return `<div class="part">${part.label} · ${part.count}¶ ${action}</div>`;
+        ? `<button class="mini" data-open="${part.id}">open</button>`
+        : `<button class="mini" data-pick="${part.id}">attach</button>`;
+      return `<span class="part">${escapeHtml(part.label || part.id)} ${action}</span>`;
     }).join("");
     return `<tr>
       <td class="num">${chapter.id}</td>
-      <td>${escapeHtml(chapter.title || chapter.id)}</td>
+      <td>${escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""))}</td>
       <td class="num">${chapter.paragraphs}</td>
       <td>${cells || "–"}</td>
     </tr>`;
