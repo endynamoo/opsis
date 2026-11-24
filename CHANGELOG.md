@@ -40,6 +40,11 @@ when that copy is stale.
   traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
 
 ### Added
+- **A part is a bundle of pages, not a range of numerals.** `¶105–117` told you nothing
+  about what was inside it; each part now draws as a stack of sheets whose front page shows
+  the paragraph you would actually read and whose `+12` says how many pages sit behind it.
+  The page number is the one you land on. Same card in the rail and in the project view,
+  which is now chapters as shelves instead of a table.
 - **Scene transport.** Above the picture: `Prev scene`, `Play`, `Stop`, `Next scene`.
   Moving to the next scene jumps to that shot's first beat and starts playing it, so
   watching the cut no longer means clicking beat by beat. Keyboard: `n` next scene,

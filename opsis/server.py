@@ -27,8 +27,33 @@ def _safe_name(name: str) -> str:
     return cleaned[:120] or "upload"
 
 
+def _part_previews(chapters: list[dict], parts: list[dict], limit: int = 120) -> dict:
+    """The opening line of each part, so a bundle can show what is inside it.
+
+    A part is a range of paragraphs ("¶105–117"); the editor needs to recognise it, and
+    eleven numerals do not do that. The first paragraph's opening words do.
+    """
+    text_by_chapter: dict[str, dict[int, str]] = {}
+    for chapter in chapters:
+        table: dict[int, str] = {}
+        for paragraph in chapter.get("paragraphs", []):
+            number = paragraph.get("n")
+            text = paragraph.get("text") or ""
+            if isinstance(number, int) and text:
+                table[number] = " ".join(text.split())
+        text_by_chapter[chapter.get("id")] = table
+    previews: dict[str, str] = {}
+    for part in parts:
+        table = text_by_chapter.get(part.get("chapter"), {})
+        opening = table.get(part.get("from"))
+        if opening:
+            previews[part.get("id")] = opening[:limit]
+    return previews
+
+
 def _project_payload(cfg, project: store.Project) -> dict:
     chapters = segment.load_chapters(project)
+    parts = project.data.get("parts", [])
     return {
         "id": project.id,
         "title": project.title,
@@ -39,7 +64,8 @@ def _project_payload(cfg, project: store.Project) -> dict:
         "look": project.data.get("look", {}),
         "prompts": project.data.get("prompts", {}),
         "chapters": project.data.get("chapters", []),
-        "parts": project.data.get("parts", []),
+        "parts": parts,
+        "previews": _part_previews(chapters, parts),
         "workspaces": project.data.get("workspaces", {}),
         "chapter_count": len(project.data.get("chapters", [])),
         "paragraph_count": sum(c.get("paragraphs", 0) for c in project.data.get("chapters", [])),

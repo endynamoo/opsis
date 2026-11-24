@@ -286,35 +286,50 @@ function renderRail() {  const host = $("#rail-body");
     return;
   }
   const rows = [];
+  const previews = current.previews || {};
   chapters.forEach((chapter) => {
     const mine = parts.filter((part) => part.chapter === chapter.id);
     if (!mine.length) return;
-    rows.push(`<div class="rail-row chapter">${escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""))}</div>`);    mine.forEach((part) => {
-      const on = cockpit.partId === part.id ? " on" : "";
-      const attached = (current.workspaces || {})[part.id] ? " · workspace" : "";
-      rows.push(`<button class="rail-row${on}" data-part="${escapeHtml(part.id)}">
-        <span class="t">${escapeHtml(part.label || part.id)}</span>
-        <span class="m">${part.count} ¶${attached}</span>
-      </button>`);
+    rows.push(`<div class="rail-row chapter">${escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""))}</div>`);
+    mine.forEach((part) => {
+      rows.push(partCard(part, previews, cockpit.partId === part.id,
+        (current.workspaces || {})[part.id]));
     });
   });
   // A part whose chapter is not listed still has to be reachable.
   parts.filter((part) => !chapters.some((chapter) => chapter.id === part.chapter))
     .forEach((part) => {
-      const on = cockpit.partId === part.id ? " on" : "";
-      rows.push(`<button class="rail-row${on}" data-part="${escapeHtml(part.id)}">
-        <span class="t">${escapeHtml(part.label || part.id)}</span>
-        <span class="m">${part.count} ¶</span>
-      </button>`);
+      rows.push(partCard(part, previews, cockpit.partId === part.id,
+        (current.workspaces || {})[part.id]));
     });
   host.innerHTML = rows.join("");
-  host.querySelectorAll("[data-part]").forEach((row) => {
+  host.querySelectorAll(".bundle").forEach((row) => {
     row.onclick = () => {
       openCockpit(current.id, row.dataset.part).catch((error) => {
         say($("#d-status") || $("#rail-status"), `Could not open that part: ${error.message}`, "bad");
       });
     };
   });
+}
+
+/* A part is a stack of pages: "¶105–117" is eleven numerals and eleven numerals are not
+   recognisable, so the front page shows the paragraph you would actually read and the
+   sheets behind it say how many more there are. */
+function partCard(part, previews, on, attached) {
+  const range = part.label || part.id;
+  const label = part.from ? String(part.from) : range;   // the page you land on, not the range
+  const count = Number(part.count || 0) || 0;
+  const opening = (previews || {})[part.id]
+    || `${count} paragraph${count === 1 ? "" : "s"}`;
+  const more = count > 1 ? `+${count - 1}` : "";
+  return `<button class="bundle${on ? " on" : ""}${attached ? " attached" : ""}"
+      data-part="${escapeHtml(part.id)}" title="${escapeHtml(range)} — ${escapeHtml(opening)}">
+    <span class="sheet s1"></span><span class="sheet s2"></span>
+    <span class="face">
+      <span class="head"><b>${escapeHtml(label)}</b>${more ? `<i>${more}</i>` : ""}</span>
+      <span class="line">${escapeHtml(opening)}</span>
+    </span>
+  </button>`;
 }
 
 async function openProject(id) {
@@ -352,24 +367,38 @@ function renderChapters(p) {
     if (!byChapter.has(part.chapter)) byChapter.set(part.chapter, []);
     byChapter.get(part.chapter).push(part);
   });
-  const rows = p.chapters.map((chapter) => {
+  const previews = p.previews || {};
+  const blocks = p.chapters.map((chapter) => {
     const parts = byChapter.get(chapter.id) || [];
+    const title = escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""));
     const cells = parts.map((part) => {
       const attached = Boolean((p.workspaces || {})[part.id]);
-      const action = attached
-        ? `<button class="mini" data-open="${part.id}">open</button>`
-        : `<button class="mini" data-pick="${part.id}">attach</button>`;
-      return `<span class="part">${escapeHtml(part.label || part.id)} ${action}</span>`;
+      const range = part.label || part.id;
+      const label = part.from ? String(part.from) : range;
+      const count = Number(part.count || 0) || 0;
+      const opening = previews[part.id] || `${count} paragraphs`;
+      const more = count > 1 ? `+${count - 1}` : "";
+      return `<button class="bundle${attached ? " attached" : ""}" data-part="${escapeHtml(part.id)}"
+          ${attached ? `data-open="${escapeHtml(part.id)}"` : `data-pick="${escapeHtml(part.id)}"`}
+          title="${escapeHtml(range)} — ${escapeHtml(opening)}">
+        <span class="sheet s1"></span><span class="sheet s2"></span>
+        <span class="face">
+          <span class="head"><b>${escapeHtml(label)}</b>${more ? `<i>${more}</i>` : ""}</span>
+          <span class="line">${escapeHtml(opening)}</span>
+          <span class="act">${attached ? "open" : "attach"}</span>
+        </span>
+      </button>`;
     }).join("");
-    return `<tr>
-      <td class="num">${chapter.id}</td>
-      <td>${escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""))}</td>
-      <td class="num">${chapter.paragraphs}</td>
-      <td>${cells || "–"}</td>
-    </tr>`;
+    return `<section class="chapter-block">
+      <header>
+        <b>${title}</b>
+        <span class="sub">${chapter.id} · ${chapter.paragraphs} ¶ · ${parts.length}
+          part${parts.length === 1 ? "" : "s"}</span>
+      </header>
+      <div class="bundles">${cells || `<p class="empty">no parts</p>`}</div>
+    </section>`;
   }).join("");
-  $("#d-chapters").innerHTML =
-    `<tr><th>id</th><th>chapter</th><th>¶</th><th>parts</th></tr>${rows}`;
+  $("#d-chapters").innerHTML = blocks;
 
   $("#d-chapters").querySelectorAll("button[data-open]").forEach((button) => {
     button.onclick = () => openCockpit(current.id, button.dataset.open);

@@ -144,6 +144,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 - Segmentation and parts, the HTTP API, the launcher UI and the window entry point.
 - Project store, config and health endpoints, and the subprocess guard.
 
-*...and 44 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 45 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
