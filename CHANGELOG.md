@@ -28,6 +28,12 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **The front door is one thing.** Opening Opsis is now a single drop target — "Drop a book ·
+  PDF · EPUB · DOCX · a scan · text · a link" — with the name, part size, paste and link fields
+  folded away underneath and the films moved to the rail, where they already were. Nothing to
+  fill in before the first book.
+- **Reviewing takes walks the part.** Pictures has `‹ beat 2 of 59 · shot 1 ›` and arrow / J K
+  keys, so you can go through all 59 beats instead of opening one and closing it again.
 - **The rail can be put away**, with `«` in its header or `[`, and comes back with `»` in
   the topbar; the choice is remembered. Its scrollbar is gone too: the rail still scrolls,
   but a panel that shows a scrollbar and one that does not looked like two different controls.

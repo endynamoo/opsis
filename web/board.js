@@ -224,8 +224,8 @@
 
   function renderPartFoot() {
     const primary = $("#part-primary");
-    const label = state.step === "words" ? "Pictures"
-      : state.step === "pictures" ? "Film" : "Close";
+    const label = state.step === "words" ? "Pictures ›"
+      : state.step === "pictures" ? "Watch the film" : "Close";
     primary.textContent = label;
     primary.onclick = () => {
       if (state.step === "words") { state.step = "pictures"; renderPart(); }
@@ -276,17 +276,32 @@
     }).join("") : `<p class="empty">No take rendered for this beat.</p>`;
 
     $("#part-pictures").innerHTML = `
+      <div class="beat-nav">
+        <button class="mini" id="p-beat-prev" title="previous beat (←)">‹</button>
+        <span>beat ${entry.beat.k + 1} of ${flatBeats().length} · shot ${entry.shot.i}</span>
+        <button class="mini" id="p-beat-next" title="next beat (→)">›</button>
+      </div>
       <div class="big">
         ${src ? `<video id="p-video" controls preload="metadata" src="${src}"></video>`
               : `<p class="empty">Nothing to play for this beat yet.</p>`}
       </div>
       <div class="take-row">${row}</div>
-      <p class="sub">beat ${entry.beat.k + 1} of shot ${entry.shot.i} ·
-        ${esc(entry.beat.text || "").slice(0, 120)}</p>`;
+      <p class="sub">${esc(entry.beat.text || "")}</p>`;
 
+    $("#p-beat-prev").onclick = () => stepBeat(-1);
+    $("#p-beat-next").onclick = () => stepBeat(1);
     $("#part-pictures").querySelectorAll("[data-index]").forEach((chip) => {
       chip.onclick = () => switchTake(Number(chip.dataset.index));
     });
+  }
+
+  /* Reviewing 59 beats means walking them, not opening one and closing it again. */
+  function stepBeat(delta) {
+    const total = flatBeats().length;
+    if (!total) return;
+    state.beat = Math.max(0, Math.min(total - 1, state.beat + delta));
+    if (state.step !== "pictures") state.step = "pictures";
+    renderPart();
   }
 
   async function switchTake(index) {
@@ -366,9 +381,15 @@
     if (tag === "INPUT" || tag === "TEXTAREA") return;
     if (event.key === "Escape") { window.OpsisBoard.back(); event.preventDefault(); }
     if (event.key === "Enter") { $("#part-primary").click(); event.preventDefault(); }
+    if (event.key === "ArrowRight" || event.key === "k") {
+      if (window.OpsisBoard.state.step === "pictures") { window.OpsisBoard.stepBeat(1); event.preventDefault(); }
+    }
+    if (event.key === "ArrowLeft" || event.key === "j") {
+      if (window.OpsisBoard.state.step === "pictures") { window.OpsisBoard.stepBeat(-1); event.preventDefault(); }
+    }
   });
 
-  window.OpsisBoard = { open, close: closePart, step, wire, state,
+  window.OpsisBoard = { open, close: closePart, step, wire, state, stepBeat,
     get partOpen() { return $("#part-sheet").classList.contains("open"); },
     get step() { return state.step; },
     back: () => { if (state.step !== "words") { state.step = state.step === "film" ? "pictures" : "words"; renderPart(); } else closePart(); },

@@ -45,43 +45,44 @@
     <div class="stagewrap" id="stage">
 
       <main id="launcher">
-        <section class="panel new">
-          <h2>New film</h2>
-          <p class="sub">Drop the book, paste the text, or give a link. Text comes out either way;
-            scanned pages go through on-device OCR.</p>
+        <section class="front-door">
+          <h1>Opsis</h1>
+          <p class="tagline">A book in, a film out.</p>
 
-          <label class="drop" id="drop">
+          <label class="drop big-drop" id="drop">
             <input type="file" id="file" accept=".pdf,.epub,.docx,.rtf,.md,.markdown,.html,.htm,.txt,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp">
-            <span id="dropLabel">Drop a book here, or click to choose</span>
+            <span class="drop-mark">▤</span>
+            <span class="drop-title">Drop a book</span>
+            <span class="drop-sub" id="dropLabel">PDF · EPUB · DOCX · a scan · text · a link</span>
           </label>
 
-          <div class="fields">
-            <label>Title <input id="title" placeholder="Faraday's Researches"></label>
-            <label>Author <input id="author" placeholder="Michael Faraday"></label>
-            <label>Paragraphs per part
-              <input id="part-size" type="number" min="1" max="200" value="13">
-              <small>the unit that gets rendered; 13 is the proven size</small>
-            </label>
+          <div class="actions">
+            <button id="create" class="primary">Make the film</button>
+            <span id="status" class="status"></span>
           </div>
 
-          <details>
+          <details class="filed">
+            <summary>Name it, or set the part size</summary>
+            <div class="fields">
+              <label>Title <input id="title" placeholder="Faraday's Researches"></label>
+              <label>Author <input id="author" placeholder="Michael Faraday"></label>
+              <label>Paragraphs per part
+                <input id="part-size" type="number" min="1" max="200" value="13">
+                <small>the unit that gets rendered; 13 is the proven size</small>
+              </label>
+            </div>
+          </details>
+          <details class="filed">
             <summary>or paste text</summary>
             <textarea id="text" rows="6" placeholder="Paste the book's text here…"></textarea>
           </details>
-          <details>
+          <details class="filed">
             <summary>or fetch a link</summary>
             <input id="url" placeholder="https://www.gutenberg.org/files/…/….txt">
           </details>
 
-          <div class="actions">
-            <button id="create" class="primary">Make the project</button>
-            <span id="status" class="status"></span>
-          </div>
-        </section>
-
-        <section class="panel list">
-          <h2>Projects</h2>
-          <div id="projects" class="projects"></div>
+          <p class="hint">Opsis segments it, writes the shots, and leaves them to render on the
+            GPU worker. There is nothing to set first.</p>
         </section>
       </main>
 
@@ -166,7 +167,7 @@
               <button id="pstep-pictures" data-step="pictures">Pictures</button>
               <button id="pstep-film" data-step="film">Film</button>
             </nav>
-            <button id="part-primary" class="primary">Pictures</button>
+            <button id="part-primary" class="primary">Pictures ›</button>
           </header>
           <section class="part-body" id="part-body">
             <div class="part-step" id="part-words"></div>

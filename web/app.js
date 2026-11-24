@@ -170,6 +170,7 @@ async function loadProjects() {
     const projects = await api("/api/projects");
     rail.films = projects;
     renderRail();
+    if (!box) return;              // the rail is the film list on the front door
     box.innerHTML = "";
     if (!projects.length) {
       box.innerHTML = `<p class="empty">Nothing yet. Make one on the left.</p>`;
@@ -238,7 +239,7 @@ function show(view) {
   if (!cockpitView) {
     const titles = view === "#detail"
       ? [current ? current.title : "Project", current ? projectMeta(current) : ""]
-      : ["Opsis", "your films"];
+      : ["", ""];           // the front door has its own heading
     $("#c-title").textContent = titles[0];
     $("#c-meta").textContent = titles[1];
   }

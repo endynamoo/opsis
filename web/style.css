@@ -277,6 +277,9 @@ td.act button{padding:3px 8px;font-size:var(--fs-1)}
 .word .head em{font-style:normal}
 .word .text{font-size:var(--fs-2);line-height:1.35;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.beat-nav{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--dim);
+  font-size:var(--fs-1)}
+.beat-nav .mini{min-width:26px}
 #part-pictures .big{max-width:720px}
 #part-pictures video{width:100%;max-height:340px;background:#000;border-radius:8px}
 .take-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
@@ -287,6 +290,25 @@ td.act button{padding:3px 8px;font-size:var(--fs-1)}
 .take-chip video{height:60px;width:100%;object-fit:contain;background:#05070a}
 .take-chip span{padding:2px 5px}
 #part-film video{width:100%;max-width:900px;background:#000;border-radius:8px}
+
+/* ------------------------------------------------------------ front door */
+/* The launcher is one thing: a drop target. Everything else - the name, the part size,
+   pasting text, a link - is a disclosure underneath it, and the films are in the rail. */
+.stagewrap main#launcher{display:block;max-width:none;padding:0;overflow:auto}
+.front-door{max-width:640px;margin:0 auto;padding:40px 20px 24px;display:grid;
+  justify-items:center;gap:10px;text-align:center}
+.front-door h1{margin:0;font-size:26px;font-weight:650;letter-spacing:.01em}
+.front-door .tagline{margin:0;color:var(--dim);font-size:var(--fs-3)}
+.big-drop{width:100%;min-height:190px;display:grid;justify-items:center;align-content:center;
+  gap:6px;margin:10px 0 4px;cursor:pointer}
+.big-drop .drop-mark{font-size:30px;color:var(--acc);line-height:1}
+.big-drop .drop-title{font-size:22px;font-weight:650;color:var(--ink)}
+.big-drop .drop-sub{color:var(--dim);font-size:var(--fs-2)}
+.front-door .actions{display:flex;gap:10px;align-items:center;justify-content:center}
+.front-door .filed{width:100%;text-align:left;color:var(--dim)}
+.front-door .filed summary{cursor:pointer;font-size:var(--fs-1);color:var(--dim2)}
+.front-door .filed .fields{margin-top:8px}
+.front-door .hint{margin:4px 0 0;color:var(--dim2);font-size:var(--fs-1);max-width:46ch}
 
 /* Rare settings sit behind one disclosure; the part table is the stage. */
 .setup{margin:6px 0 12px;border:1px solid var(--line);border-radius:var(--r);

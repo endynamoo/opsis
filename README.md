@@ -132,7 +132,7 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 **Changed**
 
-- **The rail can be put away**, with `«` in its header or `[`, and comes back with `»` in the topbar; the choice is remembered. Its scrollbar is gone too: the rail still scrolls, but a panel that shows a scrollbar and one that does not looked like two different controls.
+- **The front door is one thing.** Opening Opsis is now a single drop target — "Drop a book · PDF · EPUB · DOCX · a scan · text · a link" — with the name, part size, paste and link fields folded away underneath and the films moved to the rail, where they already were. Nothing to fill in before the first book.
 
 ### 0.1.1 - 2026-11-17
 
@@ -146,6 +146,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
 
-*...and 51 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 53 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
