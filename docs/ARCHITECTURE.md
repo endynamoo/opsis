@@ -21,7 +21,7 @@ process that owns the GPU. Nothing else.
                         │ opsis/worker.py      │   (scheduled task)
                         │  executors.py        │
                         └──────┬───────────────┘
-                               │ HTTP 8188 / subprocess
+                               │ HTTP 8189 / subprocess
                         ┌──────┴───────────┐
                         │ ComfyUI · klein  │
                         │ chatterbox · ffmpeg │
@@ -170,7 +170,7 @@ crash is never silent.
 
 ## Testing
 
-`python -m unittest discover -s tests -t .` — 190 tests, no GPU, no Comfy, no models.
+`python -m unittest discover -s tests -t .` — 428 tests at the time of writing, no GPU, no Comfy, no models.
 Media tests generate their own fixtures with ffmpeg `lavfi`; Comfy and ffmpeg are
 injected as fakes where the real thing would be heavy. CI runs the same command on
 `windows-latest` with ffmpeg installed.
