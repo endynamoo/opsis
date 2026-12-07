@@ -94,6 +94,17 @@ class TimelineTest(unittest.TestCase):
         self.assertIsNotNone(timeline["film"])
         self.assertEqual(timeline["film"]["name"], film.name)
 
+    def test_current_take_with_missing_file_does_not_crash(self):
+        from opsis import takes
+
+        takes.add(self.root, 1, 0, "m01_0.mp4")
+        takes.add(self.root, 1, 0, "m01_0_t1.mp4")   # recorded, never written
+        takes.set_current(self.root, 1, 0, 1)
+        timeline = workspace.read_timeline(self.root)
+        first = timeline["shots"][0]["beats"][0]
+        self.assertEqual(first["clip"], "m01_0_t1.mp4")
+        self.assertIsNone(first["clip_secs"])
+
 
 if __name__ == "__main__":
     unittest.main()

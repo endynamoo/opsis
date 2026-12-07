@@ -12,6 +12,9 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Fixed
+- **A take whose file is missing no longer breaks the timeline.** If `takes.json` pointed
+  a beat at a take whose clip was deleted or never written, reading the part's timeline
+  failed with a `TypeError`. That beat now shows its take with no duration.
 - **Renders could die with no explanation, and the cause was ours.** ComfyUI was being
   terminated by cleanup code whose filter matched the shell that ran it, and by a
   supervisor that counted one server twice (a virtualenv's `python.exe` restarts the base

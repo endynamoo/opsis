@@ -85,6 +85,9 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
         have = probe_seconds(clip) if clip.exists() else None
         view = takes_store.beat_view(takes_data, motion, shot["i"], k)
         current = view["takes"][view["current"]] if view["takes"] else None
+        # A take can be recorded in takes.json while its file is gone (deleted, or a
+        # render that never wrote it): probe_seconds() then returns None.
+        current_secs = probe_seconds(motion / current["file"]) if current else None
         entry = by_shot.setdefault(shot["i"], {
             "i": shot["i"],
             "camera": shot.get("camera", "static"),
@@ -97,8 +100,7 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
             "wanted_secs": wanted,
             "has_keyframe": Path(image).exists(),
             "clip": current["file"] if current else None,
-            "clip_secs": (round(probe_seconds(motion / current["file"]), 3)
-                          if current else None),
+            "clip_secs": round(current_secs, 3) if current_secs is not None else None,
             "handling": _handling(wanted, have),
             "takes": view["takes"],
             "current_take": view["current"],
