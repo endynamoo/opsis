@@ -4,6 +4,16 @@ Opsis is one person directing AI agents. These rules exist so that "it works" is
 verifiable claim rather than a hopeful one, and so the build you are running is always
 identifiable.
 
+## If you are not the maintainer
+
+Issues are welcome, bug reports most of all: say which branch or tag you ran, what you
+did, what you expected, and paste the log tail (`%LOCALAPPDATA%\Opsis\worker.log`, the
+job's `jobs\<id>.log`, or `crash.log`). The issue templates ask for exactly that.
+
+Pull requests are read, but slowly, and the app only runs end to end on one machine, so
+a change to rendering may wait until it can be tried there. Small fixes with a test have
+the best chance. Everything below applies to outside pull requests too.
+
 ## The loop
 
 ```

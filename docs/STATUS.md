@@ -83,6 +83,7 @@ Remaining GPU debt, ordered by what would be learned first:
 
 - Branch ladder in force: `main → testing → stable`, fast-forward only, `known-good-*`
   tags. `testing` and `stable` are level with `main` until a QA candidate is cut.
-- 190 tests, CI green on `windows-latest` (4 OCR tests skip there — no language pack).
+- 428 tests as of the public-launch docs pass (2026-12-07), CI on `windows-latest`
+  (4 OCR tests skip there — no language pack).
 - Model licences audited; the one undeclared source is Kijai's conversion repo, with the
   replacement path written down in [models.md](models.md).

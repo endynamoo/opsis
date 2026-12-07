@@ -33,7 +33,6 @@ import urllib.request
 from pathlib import Path
 
 from . import proc
-from .proc import ancestors, parents
 
 DEFAULT_URL = "http://127.0.0.1:8189"
 STARTUP_SECONDS = 180

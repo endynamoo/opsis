@@ -13,6 +13,10 @@ from pathlib import Path
 APP_NAME = "Opsis"
 DEFAULT_PART_SIZE = 13
 
+# The defaults below that live in the user's profile are built from it rather than
+# spelled with one machine's user name.
+_HOME = Path.home()
+
 DEFAULT_PATHS = {
     "faraday_root": r"C:\Apps\FaradayFilm",
     # comfy_root is the directory (main.py is in it or in ComfyUI/ under it);
@@ -20,18 +24,20 @@ DEFAULT_PATHS = {
     "comfy_root": r"C:\Apps\FaradayFilm\comfy",
     "comfy_url": "http://127.0.0.1:8189",
     "comfy_python": r"C:\Apps\FaradayFilm\comfy\.venv\Scripts\python.exe",
-    "klein_python": (
-        r"C:\Users\corte\AppData\Local\Temp\opencode\klein-spike\.venv\Scripts\python.exe"
+    "klein_python": str(
+        _HOME / r"AppData\Local\Temp\opencode\klein-spike\.venv\Scripts\python.exe"
     ),
-    "chatter_python": (
-        r"C:\Users\corte\AppData\Local\Temp\opencode\chatterbox-spike\.venv\Scripts\python.exe"
+    "chatter_python": str(
+        _HOME / r"AppData\Local\Temp\opencode\chatterbox-spike\.venv\Scripts\python.exe"
     ),
     "llama_server": r"C:\Apps\Llama Fork\llama-server.exe",
     "klein_gguf": r"C:\Apps\FaradayFilm\models\klein\flux-2-klein-4b-Q4_K_M.gguf",
-    "lane_model": (
-        r"C:\Users\corte\.cache\huggingface\hub\models--lmstudio-community--Qwen3-4B-"
-        r"Instruct-2507-GGUF\snapshots\4edb920b6f14e3b9284d4502a6485103d72cde05"
-        r"\Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+    "lane_model": str(
+        _HOME / (
+            r".cache\huggingface\hub\models--lmstudio-community--Qwen3-4B-"
+            r"Instruct-2507-GGUF\snapshots\4edb920b6f14e3b9284d4502a6485103d72cde05"
+            r"\Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+        )
     ),
 }
 

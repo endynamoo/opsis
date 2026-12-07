@@ -12,6 +12,9 @@ when that copy is stale.
 ## [Unreleased]
 
 ### Fixed
+- **A take whose file is missing no longer breaks the timeline.** If `takes.json` pointed
+  a beat at a take whose clip was deleted or never written, reading the part's timeline
+  failed with a `TypeError`. That beat now shows its take with no duration.
 - **Renders could die with no explanation, and the cause was ours.** ComfyUI was being
   terminated by cleanup code whose filter matched the shell that ran it, and by a
   supervisor that counted one server twice (a virtualenv's `python.exe` restarts the base
@@ -28,6 +31,15 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **Documentation rewritten for a public repository.** The README is now a landing page:
+  what Opsis does, the pipeline with each model's licence, measured status, install from
+  source, known limits and related projects. `docs/INSTALL.md` installs from a clone with
+  `uv` (a `uv` venv has no `pip`, so the old `python -m pip` lines failed), lists every
+  `config.json` path key and says the defaults are the author's layout. Job logs are
+  documented where they really are (`<project>\jobs\`), the architecture diagram shows
+  port 8189, `docs/models.md` records the `blocks_to_swap` default of 30 and the missing
+  Chatterbox licence record, and `CONTRIBUTING.md` says how outside issues and pull
+  requests are handled.
 - **Opsis runs ComfyUI on port 8189, not 8188.** Something else on this machine kills
   whatever holds 8188 (the FaradayFilm scripts do it by design, to free a stale
   listener), which killed two of our renders mid-flight with `TerminateProcess` and no
