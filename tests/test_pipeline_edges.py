@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 from opsis import ingest, segment
-from opsis.pipeline import director, subs
+from opsis.pipeline import director, narration, subs
 
 
 class HeadingGuessTest(unittest.TestCase):
@@ -79,6 +79,19 @@ class SrtTimeTest(unittest.TestCase):
         for block in out.read_text(encoding="utf-8").strip().split("\n\n"):
             start, end = block.splitlines()[1].split(" --> ")
             self.assertLessEqual(start, end)
+
+
+class NarrationDurationTest(unittest.TestCase):
+    def test_each_shot_is_recorded_as_soon_as_it_is_voiced(self):
+        import json
+        path = Path(tempfile.mkdtemp()) / "shots.json"
+        path.write_text(json.dumps([{"i": 1, "dur": 4.0, "beats": ["a"]},
+                                    {"i": 2, "dur": 5.0, "beats": ["b"]}]), encoding="utf-8")
+        narration.record_duration(path, 2, 7.25)
+        shots = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual([s["dur"] for s in shots], [4.0, 7.25])
+        self.assertEqual(shots[1]["beats"], ["b"])
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["shots.json"])
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ from .segcut import plan
 from .subs import write_srt
 
 FPS = 24
+XF_FRAMES = 3  # crossfade between beats of one shot
 TAKES_NAME = "takes.json"
 EDITS_NAME = "edits.json"
 
@@ -260,7 +261,12 @@ for shot, rows in groups:
         continue
 
     seg_files, seg_durs = [], []
-    for (s_, k, fimg, d, _cl, _du) in rows:
+    for index, (s_, k, fimg, d, _cl, _du) in enumerate(rows):
+        # Every beat but the last runs XF_FRAMES longer: the crossfade overlaps
+        # them, so without this each boundary ate 3 frames, every later beat
+        # started early, and the shot's picture ended before its narration.
+        if len(rows) > 1 and index < len(rows) - 1:
+            d = d + XF_FRAMES
         clip = beat_clip(s_["i"], k)
         if clip:
             want = d / FPS
@@ -285,7 +291,7 @@ for shot, rows in groups:
         seg_durs.append(d / FPS)
 
     if len(seg_files) > 1:
-        xf = 3.0 / FPS
+        xf = XF_FRAMES / FPS
         ins = "".join(f"[{j}:v]fps={FPS},scale=1024:576,setsar=1[v{j}];"
                       for j in range(len(seg_files)))
         chain, prev, acc = "", 0, seg_durs[0]

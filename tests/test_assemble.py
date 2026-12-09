@@ -119,6 +119,21 @@ class AssembleEdgeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-800:])
         self.assertEqual([p.name for p in ws.rglob("*.part.*")], [])
 
+    def test_crossfades_do_not_shorten_the_picture(self):
+        """Each beat boundary used to eat the 3-frame crossfade from the video."""
+        ws = _build(Path(tempfile.mkdtemp()) / "ws")
+        out = ws / f"{ws.name}.mp4"
+        result = self._assemble(ws, out)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        shot = next(ws.rglob("c01.mp4"))
+
+        def stream_seconds(kind):
+            probe = run(["ffprobe", "-v", "error", "-select_streams", kind,
+                         "-show_entries", "stream=duration", "-of", "csv=p=0", str(shot)])
+            return float(probe.stdout.strip())
+
+        self.assertAlmostEqual(stream_seconds("v:0"), stream_seconds("a:0"), delta=0.07)
+
     def test_pingpong_really_extends_the_clip(self):
         """`-stream_loop` after the input made ffmpeg refuse the whole command."""
         ws = _build(Path(tempfile.mkdtemp()) / "ws")

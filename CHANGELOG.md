@@ -32,6 +32,12 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **An interrupted re-voice no longer leaves the timeline wrong.** Each shot's new length
+  is written to `shots.json` as soon as its narration is saved, instead of once at the end,
+  so a run that dies halfway no longer leaves new audio beside old timings for good.
+- **Crossfades no longer shorten a shot's picture.** Each beat boundary used to eat three
+  frames, so later beats started early and the picture ended before the narration; beats
+  now overlap by the crossfade instead.
 - **Cancel now stops the work, not just the queue entry.** Cancelling a keyframe, voice or
   assemble job kills its process (and anything it started) within a second; cancelling a
   motion job takes the render out of ComfyUI and no longer makes the finished beat the
