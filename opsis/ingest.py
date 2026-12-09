@@ -302,6 +302,16 @@ def extract(path: Path) -> str:
 
 
 def _check_url(url: str) -> str:
+    _vetted_address(url)
+    return url
+
+
+def _vetted_address(url: str) -> str:
+    """The public address this link resolves to, or ExtractError.
+
+    The request is then sent to this exact address: resolving again at connect
+    time would let a DNS name answer "public" here and "127.0.0.1" there.
+    """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         raise ExtractError("only http and https links are supported")
@@ -317,7 +327,21 @@ def _check_url(url: str) -> str:
         if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
                 or ip.is_multicast or ip.is_unspecified):
             raise ExtractError("that link points inside this machine or network; refusing")
-    return url
+    if not addresses:
+        raise ExtractError(f"could not resolve {host}")
+    return addresses[0]
+
+
+def _pinned_request(client, url: str, address: str):
+    """GET `url`, connecting to `address`, with the real name for Host and TLS."""
+    import httpx
+
+    logical = httpx.URL(url)
+    ip = ipaddress.ip_address(address)
+    pinned = logical.copy_with(host=str(ip))
+    host_header = logical.netloc.decode("ascii")
+    return client.build_request("GET", pinned, headers={"Host": host_header},
+                                extensions={"sni_hostname": logical.host})
 
 
 def _read_capped(response) -> bytes:
@@ -343,18 +367,22 @@ def extract_url(url: str, timeout: float = 10.0) -> str:
             for _hop in range(MAX_REDIRECTS + 1):
                 # Every hop is checked before it is requested: a public page that
                 # redirects to 127.0.0.1 must never get that request sent.
-                _check_url(url)
-                with client.stream("GET", url) as response:
+                address = _vetted_address(url)
+                response = client.send(_pinned_request(client, url, address), stream=True)
+                try:
                     if response.is_redirect:
                         location = response.headers.get("location", "")
                         if not location:
                             raise ExtractError("that link redirected nowhere")
-                        url = str(response.url.join(location))
+                        # Relative to the link as written, not the pinned address.
+                        url = str(httpx.URL(url).join(location))
                         continue
                     response.raise_for_status()
                     content = _read_capped(response)
                     content_type = response.headers.get("content-type", "")
                     encoding = response.encoding
+                finally:
+                    response.close()
                 break
             else:
                 raise ExtractError("that link redirected too many times")

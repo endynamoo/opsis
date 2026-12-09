@@ -104,10 +104,13 @@ class UrlRedirectTest(unittest.TestCase):
     """A public page must not be able to bounce the fetch onto this machine."""
 
     def _fetch(self, handler, url="http://public.example/book"):
-        seen = []
+        seen, connected = [], []
+        self.connected = connected
 
         def recording(request):
-            seen.append(str(request.url))
+            # What the request means (Host + path) and where it really went (url.host).
+            seen.append(f"http://{request.headers['host']}{request.url.raw_path.decode()}")
+            connected.append(request.url.host)
             return handler(request)
 
         real_client = httpx.Client
@@ -125,7 +128,7 @@ class UrlRedirectTest(unittest.TestCase):
 
     def test_redirect_to_loopback_is_never_requested(self):
         def handler(request):
-            if request.url.host == "public.example":
+            if request.headers["host"] == "public.example":
                 return httpx.Response(302, headers={"location": "http://127.0.0.1:8188/x"})
             return httpx.Response(200, text="secret")
 
@@ -135,7 +138,7 @@ class UrlRedirectTest(unittest.TestCase):
 
     def test_redirect_to_a_name_that_resolves_inside_is_never_requested(self):
         def handler(request):
-            if request.url.host == "public.example":
+            if request.headers["host"] == "public.example":
                 return httpx.Response(301, headers={"location": "http://inside.example/"})
             return httpx.Response(200, text="secret")
 
@@ -161,6 +164,27 @@ class UrlRedirectTest(unittest.TestCase):
         result, seen = self._fetch(handler)
         self.assertIsInstance(result, ingest.ExtractError)
         self.assertLessEqual(len(seen), ingest.MAX_REDIRECTS + 1)
+
+    def test_the_request_goes_to_the_address_that_was_checked(self):
+        """DNS rebinding: the name must not be resolved again at connect time."""
+        def handler(request):
+            return httpx.Response(200, text="Call me Ishmael.",
+                                  headers={"content-type": "text/plain"})
+
+        result, seen = self._fetch(handler)
+        self.assertEqual(result, "Call me Ishmael.")
+        self.assertEqual(self.connected, ["93.184.216.34"])
+        self.assertEqual(seen, ["http://public.example/book"])
+
+    def test_https_keeps_the_real_name_for_tls(self):
+        client = httpx.Client()
+        request = ingest._pinned_request(client, "https://public.example:8443/x?y=1",
+                                         "93.184.216.34")
+        client.close()
+        self.assertEqual(request.url.host, "93.184.216.34")
+        self.assertEqual(request.url.port, 8443)
+        self.assertEqual(request.headers["host"], "public.example:8443")
+        self.assertEqual(request.extensions["sni_hostname"], "public.example")
 
     def test_oversized_bodies_are_refused_while_streaming(self):
         def handler(request):

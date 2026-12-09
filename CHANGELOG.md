@@ -24,6 +24,8 @@ when that copy is stale.
 - **Importing a link can no longer be bounced onto this machine.** Redirects are followed
   one hop at a time and each hop is checked before it is requested, and the download stops
   at 20 MB instead of after it.
+  The request goes to the address that was checked, so a DNS name cannot answer
+  "public" to the check and "this machine" to the download.
 - **An EPUB can no longer inflate without limit.** Members are capped at 32 MB and a book at
   256 MB inflated, checked before reading. Uploads stop reading at 64 MB, and extraction
   no longer stalls the server while it runs.
