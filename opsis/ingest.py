@@ -151,6 +151,23 @@ def _read_member(archive: zipfile.ZipFile, name: str, budget: list[int]) -> byte
     return data
 
 
+def _epub_member(base: str, href: str, names: set[str]) -> str | None:
+    """The zip name a manifest href points at.
+
+    Hrefs are URLs relative to the OPF: `Text/ch%201.xhtml` and `../OEBPS/x.xhtml`
+    are both valid and both name files that a literal lookup misses.
+    """
+    import posixpath
+    from urllib.parse import unquote
+
+    decoded = unquote(href)
+    for candidate in (posixpath.normpath(posixpath.join(base, decoded)),
+                      decoded, base + href, href):
+        if candidate in names:
+            return candidate
+    return None
+
+
 def _epub_to_text(path: Path) -> str:
     from bs4 import BeautifulSoup
 
@@ -185,8 +202,8 @@ def _epub_to_text(path: Path) -> str:
 
         chunks = []
         for href in order:
-            member = base + href if base and not href.startswith(base) else href
-            if member not in names:
+            member = _epub_member(base, href, names)
+            if member is None:
                 continue
             markup = _read_member(archive, member, budget).decode("utf-8", errors="replace")
             page = BeautifulSoup(markup, "html.parser")
@@ -212,11 +229,43 @@ def _docx_to_text(path: Path) -> str:
 _RTF_SPECIAL = {"par": "\n", "line": "\n", "tab": "\t"}
 
 
+# Groups whose text is never part of the document: font, colour and style tables,
+# document info, and every `{\*...}` destination a reader may ignore.
+_RTF_SKIP = re.compile(r"\{\\(?:\*|fonttbl|colortbl|stylesheet|info|listtable|"
+                       r"listoverridetable|rsidtbl|generator|pict|themedata|"
+                       r"colorschememapping|latentstyles|datastore)")
+
+
+def _rtf_drop_groups(raw: str) -> str:
+    out, i = [], 0
+    while True:
+        found = _RTF_SKIP.search(raw, i)
+        if not found:
+            out.append(raw[i:])
+            return "".join(out)
+        out.append(raw[i:found.start()])
+        depth, j = 0, found.start()
+        while j < len(raw):
+            ch = raw[j]
+            if ch == "\\":
+                j += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        i = j + 1
+
+
 def _rtf_to_text(path: Path) -> str:
-    raw = _read_text_file(path)
+    raw = _rtf_drop_groups(_read_text_file(path))
     text = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]).decode("cp1252", "replace"), raw)
     text = re.sub(r"\\u(-?\d+)\??", lambda m: chr(int(m.group(1)) % 65536), text)
-    text = re.sub(r"\\([a-zA-Z]+)\s?-?", lambda m: _RTF_SPECIAL.get(m.group(1), ""), text)
+    # A control word may carry a numeric argument (\fs24, \li-360) and ends at one space.
+    text = re.sub(r"\\([a-zA-Z]+)(?:-?\d+)? ?", lambda m: _RTF_SPECIAL.get(m.group(1), ""), text)
     text = re.sub(r"\\[^a-zA-Z]", "", text)
     text = text.replace("{", "").replace("}", "")
     return _tidy(text)

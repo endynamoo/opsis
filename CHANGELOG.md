@@ -32,6 +32,15 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **A first-person novel is no longer split at every "I know."** Short lines beginning
+  with "I" and a lowercase word were taken for roman-numeral chapter headings, which cut
+  the book into chapters titled by sentences and dropped those lines from the text.
+- **EPUB chapters with spaces or `../` in their links are no longer skipped**, and RTF
+  files no longer carry font names and formatting numbers into the text.
+- **A director reply that is empty or not a list of strings is retried, not a crash**, and
+  a blank subject no longer raises an error.
+- Subtitle times round to the millisecond instead of truncating, and a cue can no longer
+  end before it starts. An empty `--seeds` is refused before the image model loads.
 - **A crashed or killed worker no longer leaves a job "working" forever.** A job still
   marked running when the worker starts is now marked failed with the reason, Ctrl-C
   mid-job records the job as failed, and a stale stop request no longer makes a freshly
