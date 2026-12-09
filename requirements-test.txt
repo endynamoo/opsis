@@ -2,7 +2,7 @@
 # installs in seconds; OCR tests skip when winsdk is absent.
 fastapi>=0.165.0
 uvicorn[standard]>=0.34
-python-multipart>=0.0.33
+python-multipart>=0.0.34
 # Two HTTP clients, on purpose. fastapi.testclient runs on httpx2: starlette's
 # test client imports httpx2 first and only warns when it falls back to httpx.
 # opsis/ingest.py:extract_url still uses httpx for its fetch, and the URL tests
