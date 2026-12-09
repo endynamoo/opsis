@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -61,6 +63,8 @@ def claim_single_instance(cfg) -> bool:
     handle.truncate()
     handle.write(str(os.getpid()))
     handle.flush()
+    if _LOCK_HANDLE is not None:  # a claim on another data dir replaces this one
+        release_single_instance()
     _LOCK_HANDLE = handle          # keep it open for the life of the process
     return True
 
@@ -91,15 +95,20 @@ def _write_heartbeat(data_dir: Path, payload: dict) -> None:
     """
     path = heartbeat_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
+    # The beat thread and the main thread both write it; one temp name each.
+    tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.tmp")
     text = json.dumps(payload, indent=1)
     for attempt in range(6):
         try:
             tmp.write_text(text, encoding="utf-8")
             os.replace(tmp, path)
             return
-        except PermissionError:
+        except OSError:
             if attempt == 5:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 return
             time.sleep(0.02 * (attempt + 1))
 
@@ -151,7 +160,7 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
     _append(log, f"=== {job['kind']} {job['id']} targets={','.join(job['targets'])} "
                  f"params={json.dumps(job.get('params') or {})}")
 
-    state, detail = "done", ""
+    state, detail, interrupted = "done", "", None
     try:
         detail = str(executor(project_dir, job, cfg) or "ok")[:log_tail]
         state = "done"
@@ -159,6 +168,10 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
         trace = traceback.format_exc()
         _append(log, trace)
         detail = f"{type(exc).__name__}: {exc}"[:log_tail]
+        state = "failed"
+    except BaseException as exc:  # Ctrl-C, SystemExit: record it, then let it stop us
+        interrupted = exc
+        detail = f"interrupted ({type(exc).__name__}) - the worker stopped mid-job"
         state = "failed"
     finally:
         beat.stop()
@@ -184,6 +197,8 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
         "job": None,
         "at": time.time(),
     })
+    if interrupted is not None:
+        raise interrupted
     return finished
 
 
@@ -218,7 +233,13 @@ def run_forever(cfg, executor, *, poll: float = 2.0, max_jobs: int | None = None
         while True:
             if stop_requested(cfg):
                 break
-            job = run_once(cfg, executor, worker_id)
+            try:
+                job = run_once(cfg, executor, worker_id)
+            except Exception:  # noqa: BLE001 - one bad file must not end the worker
+                print("worker: " + traceback.format_exc().rstrip(), file=sys.stderr, flush=True)
+                beat()
+                time.sleep(poll)
+                continue
             if job is None:
                 if on_idle:
                     on_idle()

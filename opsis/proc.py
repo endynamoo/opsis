@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 IS_WIN = sys.platform == "win32"
@@ -17,11 +18,71 @@ CREATE_NO_WINDOW = 0x08000000
 FLAGS = CREATE_NO_WINDOW if IS_WIN else 0
 
 
-def run(cmd, *, cwd=None, log_path=None, timeout=None, check=True, env=None):
+class Stopped(RuntimeError):
+    """`should_stop` asked for it: the child (and its children) were killed."""
+
+
+class TimedOut(RuntimeError):
+    """The timeout passed: the child (and its children) were killed."""
+
+
+def kill_tree(pid: int) -> None:
+    """Kill a child and everything it started. Best effort; never raises."""
+    try:
+        if IS_WIN:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                           capture_output=True, timeout=30, creationflags=FLAGS)
+        else:  # pragma: no cover - the app ships for Windows
+            os.kill(pid, 9)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _supervise(cmd, kwargs, stdout, stderr, timeout, should_stop, poll):
+    """Popen and wait, killing the tree on timeout or when asked to stop.
+
+    A job's child can run for hours; `subprocess.run` would block through a cancel
+    and forever on a hang, with the worker still beating "working".
+    """
+    child = subprocess.Popen(cmd, stdout=stdout, stderr=stderr, stdin=subprocess.DEVNULL,
+                             cwd=kwargs["cwd"], env=kwargs["env"],
+                             creationflags=kwargs["creationflags"])
+    deadline = time.monotonic() + timeout if timeout else None
+    while True:
+        try:
+            code = child.wait(timeout=poll)
+            return subprocess.CompletedProcess(cmd, code)
+        except subprocess.TimeoutExpired:
+            pass
+        reason = None
+        if should_stop is not None:
+            try:
+                if should_stop():
+                    reason = "stopped"
+            except Exception:  # noqa: BLE001 - a broken check must not orphan the child
+                reason = None
+        if reason is None and deadline is not None and time.monotonic() > deadline:
+            reason = "timeout"
+        if reason is None:
+            continue
+        kill_tree(child.pid)
+        try:
+            child.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            child.kill()
+        if reason == "timeout":
+            raise TimedOut(f"ran past {timeout:.0f}s: {' '.join(cmd[:3])}")
+        raise Stopped(f"stopped: {' '.join(cmd[:3])}")
+
+
+def run(cmd, *, cwd=None, log_path=None, timeout=None, check=True, env=None,
+        should_stop=None, poll=1.0):
     """Run a command with no console window.
 
     With ``log_path`` both streams are appended to that file (jobs read them);
-    without it both are captured and returned.
+    without it both are captured and returned. With ``should_stop`` (log_path
+    only) the child is polled, and killed with its children as soon as
+    should_stop() is true (`Stopped`) or the timeout passes (`TimedOut`).
     """
     cmd = [str(c) for c in cmd]
     kwargs = {
@@ -36,7 +97,10 @@ def run(cmd, *, cwd=None, log_path=None, timeout=None, check=True, env=None):
         with open(log_path, "a", encoding="utf-8", errors="replace") as fh:
             fh.write("\n=== " + " ".join(cmd) + " ===\n")
             fh.flush()
-            r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, **kwargs)
+            if should_stop is not None:
+                r = _supervise(cmd, kwargs, fh, subprocess.STDOUT, timeout, should_stop, poll)
+            else:
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, **kwargs)
     else:
         r = subprocess.run(cmd, capture_output=True, text=True, **kwargs)
 

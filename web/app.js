@@ -22,7 +22,7 @@ function mediaUrl(pid, partId, rel) {
 }
 
 function escapeHtml(text) {
-  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  return String(text).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
 /* Times are always m:ss so a timeline number never needs a unit guess. */
@@ -185,7 +185,7 @@ async function loadProjects() {
       box.appendChild(row);
     });
   } catch (err) {
-    box.innerHTML = `<p class="empty">Could not list projects: ${err.message}</p>`;
+    box.innerHTML = `<p class="empty">Could not list projects: ${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -251,7 +251,7 @@ async function openProject(id) {
 
   const select = $("#ws-part");
   select.innerHTML = p.parts.map((part) =>
-    `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+    `<option value="${escapeHtml(part.id)}">${escapeHtml(part.chapter)} ${escapeHtml(part.label)}</option>`).join("");
 
   renderChapters(p);
 }
@@ -267,14 +267,14 @@ function renderChapters(p) {
     const cells = parts.map((part) => {
       const attached = Boolean((p.workspaces || {})[part.id]);
       const action = attached
-        ? `<button data-open="${part.id}">open</button>`
-        : `<button data-pick="${part.id}">attach</button>`;
-      return `<div class="part">${part.label} · ${part.count}¶ ${action}</div>`;
+        ? `<button data-open="${escapeHtml(part.id)}">open</button>`
+        : `<button data-pick="${escapeHtml(part.id)}">attach</button>`;
+      return `<div class="part">${escapeHtml(part.label)} · ${escapeHtml(part.count)}¶ ${action}</div>`;
     }).join("");
     return `<tr>
-      <td class="num">${chapter.id}</td>
+      <td class="num">${escapeHtml(chapter.id)}</td>
       <td>${escapeHtml(chapter.title || chapter.id)}</td>
-      <td class="num">${chapter.paragraphs}</td>
+      <td class="num">${escapeHtml(chapter.paragraphs)}</td>
       <td>${cells || "–"}</td>
     </tr>`;
   }).join("");
@@ -335,7 +335,7 @@ async function replan() {
     current = await api(`/api/projects/${current.id}/parts`, { method: "POST", body: form });
     say($("#d-status"), `${current.parts.length} parts.`, "ok");
     $("#ws-part").innerHTML = current.parts.map((part) =>
-      `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+      `<option value="${escapeHtml(part.id)}">${escapeHtml(part.chapter)} ${escapeHtml(part.label)}</option>`).join("");
     renderChapters(current);
     await loadProjects();
   } catch (err) {

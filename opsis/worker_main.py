@@ -13,7 +13,7 @@ import argparse
 import os
 import socket
 
-from . import config, executors, worker
+from . import config, executors, jobs, worker
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,6 +32,13 @@ def main(argv: list[str] | None = None) -> int:
     if not worker.claim_single_instance(cfg):
         print("another worker already owns this queue; exiting")
         return 0
+
+    # This process owns the queue now, so a job still marked running was left by
+    # a worker that died; and a stop file from before this start is stale - starting
+    # the worker is the newer request.
+    for job in jobs.recover_orphans(cfg.projects_dir, "the worker stopped while this job was running"):
+        print(f"recovered {job['kind']} {job['id']}: marked failed")
+    worker.clear_stop(cfg)
 
     if args.once:
         finished = worker.run_once(cfg, execute, name)

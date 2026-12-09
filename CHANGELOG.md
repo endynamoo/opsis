@@ -11,7 +11,74 @@ when that copy is stale.
 
 ## [Unreleased]
 
+### Security
+- **Other websites can no longer drive Opsis.** The server only listens on this machine,
+  but any page open in a browser could still send it a form post (stop the worker, queue
+  renders, re-plan parts), and a page on a DNS name rebound to 127.0.0.1 could read the
+  answers. Writes from another site and requests addressed to any name but this machine
+  are now refused.
+- **A project or job id can no longer point outside its folder.** On Windows a backslash or
+  drive in the id (`..%5C..%5Cx`) walked out of `projects/`, so a delete could remove a
+  folder elsewhere. Such ids are now "no such project"/"no such job", and deleting a
+  missing project answers 404 instead of a server error.
+- **Importing a link can no longer be bounced onto this machine.** Redirects are followed
+  one hop at a time and each hop is checked before it is requested, and the download stops
+  at 20 MB instead of after it.
+  The request goes to the address that was checked, so a DNS name cannot answer
+  "public" to the check and "this machine" to the download.
+- **An EPUB can no longer inflate without limit.** Members are capped at 32 MB and a book at
+  256 MB inflated, checked before reading. Uploads stop reading at 64 MB, and extraction
+  no longer stalls the server while it runs.
+- A heading pattern that is not a valid regex is now a 422 with the reason, not a server
+  error, and patterns are capped at 200 characters. Part and chapter labels are escaped
+  in the project view.
+
 ### Fixed
+- **Two changes at once no longer undo each other.** Edits to one project (its look, a
+  workspace, re-segmenting) now take turns instead of the second save overwriting the
+  first, and the worker adding a take while you switch takes keeps both changes.
+  `project.json`, `takes.json` and `shots.json` are written through per-writer temp files.
+- **An interrupted re-voice no longer leaves the timeline wrong.** Each shot's new length
+  is written to `shots.json` as soon as its narration is saved, instead of once at the end,
+  so a run that dies halfway no longer leaves new audio beside old timings for good.
+- **Crossfades no longer shorten a shot's picture.** Each beat boundary used to eat three
+  frames, so later beats started early and the picture ended before the narration; beats
+  now overlap by the crossfade instead.
+- **Cancel now stops the work, not just the queue entry.** Cancelling a keyframe, voice or
+  assemble job kills its process (and anything it started) within a second; cancelling a
+  motion job takes the render out of ComfyUI and no longer makes the finished beat the
+  current take. A child process that hangs is stopped after six hours (`params.timeout`
+  overrides it) instead of holding the worker forever, and a Comfy render that times out
+  is interrupted rather than left on the GPU.
+- **A first-person novel is no longer split at every "I know."** Short lines beginning
+  with "I" and a lowercase word were taken for roman-numeral chapter headings, which cut
+  the book into chapters titled by sentences and dropped those lines from the text.
+- **EPUB chapters with spaces or `../` in their links are no longer skipped**, and RTF
+  files no longer carry font names and formatting numbers into the text.
+- **A director reply that is empty or not a list of strings is retried, not a crash**, and
+  a blank subject no longer raises an error.
+- Subtitle times round to the millisecond instead of truncating, and a cue can no longer
+  end before it starts. An empty `--seeds` is refused before the image model loads.
+- **A crashed or killed worker no longer leaves a job "working" forever.** A job still
+  marked running when the worker starts is now marked failed with the reason, Ctrl-C
+  mid-job records the job as failed, and a stale stop request no longer makes a freshly
+  started worker exit at once.
+- **One failed file write no longer stops the worker or strands a job.** The app and the
+  worker each write job records through their own temp file; a failed write while claiming
+  gives the claim back instead of leaving the job queued but unclaimable; a cancel that
+  lands just as the worker picks a job up now wins; and a bad loop iteration is logged and
+  retried instead of ending the worker.
+- **A storyboard lane that fails to start is stopped, not left holding the GPU.** If
+  llama-server never answers it is killed, and if it exits early the error says so at once.
+- **A half-written shot clip is never mistaken for a finished one.** Assemble writes every
+  clip and the film to a `.part` file and moves it into place only when ffmpeg succeeds, so
+  a failed or killed run cannot leave a truncated clip that the next run keeps as fresh.
+- **Assemble works when the data folder has an apostrophe or accents in it** (a Windows
+  user name such as O'Brien or José). The concat lists are escaped and written as UTF-8.
+- **Ping-pong extension works.** The ffmpeg command was always refused, so a short take
+  played short; a take longer than its beat is now cut to the beat instead of pushing the
+  shot's later beats off their narration pauses; and re-rendering a keyframe re-cuts the
+  shot that shows it.
 - **A take whose file is missing no longer breaks the timeline.** If `takes.json` pointed
   a beat at a take whose clip was deleted or never written, reading the part's timeline
   failed with a `TypeError`. That beat now shows its take with no duration.

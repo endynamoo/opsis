@@ -14,8 +14,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
+
+
+def record_duration(shots_path: Path, shot_i: int, dur: float) -> None:
+    """Write one shot's measured duration back to shots.json, atomically, now.
+
+    Writing every duration only at the end meant a run that died after re-voicing
+    shot 3 left the new WAV beside the old `dur`; the timeline, the cuts and the
+    subtitles all trust `dur`, so they stayed wrong after every later run.
+    The file is re-read so an edit made meanwhile (a beat saved by hand) survives.
+    """
+    shots_path = Path(shots_path)
+    shots = json.loads(shots_path.read_text(encoding="utf-8"))
+    for shot in shots:
+        if shot.get("i") == shot_i:
+            shot["dur"] = dur
+    tmp = shots_path.with_name(f"{shots_path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(shots, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, shots_path)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,13 +90,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             wav = np.asarray(model.generate(shot["narration"],
                                             language_id=tts_lang)).squeeze()
-        sf.write(target, wav, model.sr)
+        partial = target.with_name(target.stem + ".part.wav")
+        sf.write(partial, wav, model.sr)
+        os.replace(partial, target)
         shot["dur"] = round(len(wav) / model.sr, 2)
+        record_duration(shots_path, shot["i"], shot["dur"])
         print(f"shot {shot['i']:02d}: {shot['dur']}s ({time.time() - started:.1f}s)",
               flush=True)
 
-    shots_path.write_text(json.dumps(shots, ensure_ascii=False, indent=1),
-                          encoding="utf-8")
     print(f"NARRATION DONE {len(todo)} rendered", flush=True)
     return 0
 

@@ -21,8 +21,8 @@ def sentence_pauses(wav, noise="-38dB", d=0.38):
              f"silencedetect=noise={noise}:d={d}", "-f", "null", "-"],
             check=False)
     report = p.stderr or ""
-    vals = [float(x) for x in re.findall(r"silence_start:\s*([\d.]+)", report)]
-    ends = [float(x) for x in re.findall(r"silence_end:\s*([\d.]+)", report)]
+    vals = [float(x) for x in re.findall(r"silence_start:\s*(-?[\d.]+)", report)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*(-?[\d.]+)", report)]
     return list(zip(vals, ends))  # (start, end) of each pause
 
 

@@ -14,9 +14,50 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 TAKES_NAME = "takes.json"
+LOCK_NAME = "takes.json.lock"
+LOCK_WAIT_SECONDS = 10.0
+LOCK_STALE_SECONDS = 60.0   # a holder that died leaves its lock; nobody holds one this long
+_THREAD_LOCK = threading.RLock()
+
+
+@contextmanager
+def editing(workspace: Path):
+    """Hold takes.json for a read-modify-write, across threads and processes.
+
+    The worker adds takes while the app switches them; each loads, changes and
+    saves the whole file, so without a lock one change silently undoes the other.
+    """
+    lock = Path(workspace) / LOCK_NAME
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with _THREAD_LOCK:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            try:
+                handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(handle, str(os.getpid()).encode())
+                os.close(handle)
+                break
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
+                        lock.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    continue
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"takes.json is locked by another process: {lock}")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            lock.unlink(missing_ok=True)
 
 
 def key(shot: int, beat: int) -> str:
@@ -36,7 +77,7 @@ def load(workspace: Path) -> dict:
 
 def save(workspace: Path, data: dict) -> Path:
     path = Path(workspace) / TAKES_NAME
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{TAKES_NAME}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
     return path
@@ -46,6 +87,11 @@ def add(workspace: Path, shot: int, beat: int, file: str, *,
         secs: float | None = None, seed: int | None = None,
         params: dict | None = None) -> int:
     """Record a candidate render. Returns its index (existing files are reused)."""
+    with editing(workspace):
+        return _add(workspace, shot, beat, file, secs=secs, seed=seed, params=params)
+
+
+def _add(workspace, shot, beat, file, *, secs, seed, params) -> int:
     data = load(workspace)
     entry = data.setdefault(key(shot, beat), {"current": 0, "takes": []})
     entry.setdefault("takes", [])
@@ -64,6 +110,11 @@ def add(workspace: Path, shot: int, beat: int, file: str, *,
 
 def set_current(workspace: Path, shot: int, beat: int, index: int) -> dict:
     """Point a beat at one of its takes. Raises ValueError for an unknown index."""
+    with editing(workspace):
+        return _set_current(workspace, shot, beat, index)
+
+
+def _set_current(workspace, shot, beat, index) -> dict:
     data = load(workspace)
     entry = data.get(key(shot, beat))
     if not entry or not entry.get("takes"):
