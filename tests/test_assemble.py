@@ -96,5 +96,40 @@ class AssembleTakesTest(unittest.TestCase):
         self.assertAlmostEqual(float(probe.stdout.strip()), 10.6, delta=0.6)
 
 
+@unittest.skipUnless(HAS_FFMPEG, "needs ffmpeg and ffprobe")
+class AssembleEdgeTest(unittest.TestCase):
+    def _assemble(self, ws: Path, out: Path):
+        return run([sys.executable, "-m", "opsis.pipeline.assemble",
+                    str(ws / "shots.json"), str(ws / "frames"),
+                    str(ws / "audio"), str(out), str(ws / "motion")],
+                   cwd=REPO, check=False)
+
+    def test_a_folder_with_an_apostrophe_and_accents_assembles(self):
+        """The data folder sits under the Windows user name: O'Brien, José."""
+        ws = _build(Path(tempfile.mkdtemp()) / "O'Brien José" / "ws")
+        out = ws / f"{ws.name}.mp4"
+        result = self._assemble(ws, out)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        self.assertTrue(out.exists())
+
+    def test_nothing_half_written_is_left_behind(self):
+        ws = _build(Path(tempfile.mkdtemp()) / "ws")
+        out = ws / f"{ws.name}.mp4"
+        result = self._assemble(ws, out)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        self.assertEqual([p.name for p in ws.rglob("*.part.*")], [])
+
+    def test_pingpong_really_extends_the_clip(self):
+        """`-stream_loop` after the input made ffmpeg refuse the whole command."""
+        ws = _build(Path(tempfile.mkdtemp()) / "ws")
+        (ws / "edits.json").write_text(json.dumps({"01_1": {"handling": "pingpong"}}),
+                                       encoding="utf-8")
+        out = ws / f"{ws.name}.mp4"
+        result = self._assemble(ws, out)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        segment = next(ws.rglob("m01_1_seg.mp4"), None)
+        self.assertIsNotNone(segment, "pingpong produced no segment")
+
+
 if __name__ == "__main__":
     unittest.main()

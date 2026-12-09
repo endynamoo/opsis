@@ -82,14 +82,63 @@ def vpreset(camera, d):
             f"d={d}:s=1024x576:fps={FPS}")
 
 
+def concat_line(path):
+    """One line of an ffmpeg concat list: forward slashes, quotes escaped.
+
+    Inside '...' the concat demuxer ends the string at any apostrophe, so a path
+    under a user folder like O'Brien has to close, escape and reopen it.
+    """
+    return "file '" + path.replace(chr(92), "/").replace("'", "'\\''") + "'"
+
+
+def write_list(path, lines):
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines))
+
+
+def partial(path):
+    """Where ffmpeg writes before the result is moved into place.
+
+    A clip that is written in place and then cut short (ffmpeg fails, the worker
+    is killed) is newer than its inputs, so the next assemble would keep it as
+    fresh and splice a broken shot into the film.
+    """
+    stem, ext = os.path.splitext(path)
+    return f"{stem}.part{ext}"
+
+
+def commit(tmp, path):
+    os.replace(tmp, path)
+    return path
+
+
+def discard(tmp):
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+
+
 def extend_pp(clip, out_path, frames_needed):
-    """Ping-pong a short clip until it covers frames_needed."""
-    cmd = ["ffmpeg", "-y", "-i", clip, "-filter_complex",
-           "[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[out]",
-           "-stream_loop", "-1", "-map", "[out]", "-frames:v", str(frames_needed),
-           "-r", str(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-           "-pix_fmt", "yuv420p", "-an", out_path]
+    """Ping-pong a short clip until it covers frames_needed.
+
+    Two passes: one forward-and-back cycle, then that cycle looped on input. A
+    single command cannot do it - `-stream_loop` only applies to an input, and a
+    graph's split/reverse/concat covers at most twice the clip.
+    """
+    cycle = os.path.splitext(out_path)[0] + "_cycle.mp4"
+    first = run(["ffmpeg", "-y", "-i", clip, "-filter_complex",
+                 "[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[out]",
+                 "-map", "[out]", "-r", str(FPS), "-c:v", "libx264", "-preset", "fast",
+                 "-crf", "20", "-pix_fmt", "yuv420p", "-an", cycle], check=False)
+    if first.returncode:
+        discard(cycle)
+        return None
+    cmd = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", cycle,
+           "-frames:v", str(frames_needed), "-r", str(FPS), "-c:v", "libx264",
+           "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-an", out_path]
     result = run(cmd, check=False)
+    discard(cycle)
     return out_path if not result.returncode else None
 
 
@@ -154,6 +203,10 @@ def segment_for(shot_i, k, clip, want):
         if ratio > 1.04:
             got = (stretch_motion(source, out, want) if ratio <= 1.9
                    else extend_pp(source, out, int(round(want * FPS))))
+        elif have > want + 1.0 / FPS:
+            # A take longer than its beat is cut to the beat: left whole, it pushes
+            # every later beat of the shot off its narration pause.
+            got = trim_clip(source, out, (0.0, want))
         else:
             got = source
     return got or source
@@ -174,10 +227,11 @@ def shot_inputs(rows, wav):
     """Everything whose change should force this shot to be re-cut."""
     inputs = [shots_file, wav, os.path.join(workspace, TAKES_NAME),
               os.path.join(workspace, EDITS_NAME)]
-    for (s_, k, _f, _d, _c, _du) in rows:
+    for (s_, k, fimg, _d, _c, _du) in rows:
         clip = beat_clip(s_["i"], k)
-        if clip:
-            inputs.append(clip)
+        # A beat with no clip is drawn from its keyframe, so a re-rendered still
+        # must re-cut the shot too.
+        inputs.append(clip or fimg)
     return inputs
 
 
@@ -198,7 +252,7 @@ for shot, rows in groups:
     shot_out = os.path.join(work, f"c{shot['i']:02d}.mp4")
 
     if is_fresh(shot_out, *shot_inputs(rows, wav)):
-        concat.append(f"file '{shot_out.replace(chr(92), '/')}'")
+        concat.append(concat_line(shot_out))
         cues.append((t + 0.15, t + 0.15 + dur, shot["narration"]))
         t += clip_len
         print(f"shot {shot['i']:02d} {cam:<9} {clip_len:5.2f}s  beats={len(rows)}  "
@@ -220,9 +274,12 @@ for shot, rows in groups:
         cmd = ["ffmpeg", "-y", "-loop", "1", "-i", fimg, "-filter_complex",
                f"[0:v]{vf}[v]", "-map", "[v]", "-frames:v", str(d),
                "-r", str(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-               "-pix_fmt", "yuv420p", "-an", segp]
+               "-pix_fmt", "yuv420p", "-an", partial(segp)]
         result = run(cmd, check=False)
-        if result.returncode:
+        if not result.returncode:
+            commit(partial(segp), segp)
+        else:
+            discard(partial(segp))
             sys.exit(f"ffmpeg beat failed {s_['i']}/{k}: {(result.stderr or '')[-300:]}")
         seg_files.append(segp)
         seg_durs.append(d / FPS)
@@ -245,14 +302,14 @@ for shot, rows in groups:
         cmd = ["ffmpeg", "-y"] + sum([["-i", p] for p in seg_files], []) + \
               ["-i", wav, "-filter_complex", fc, "-map", "[vout]", "-map", "[a]",
                "-t", f"{clip_len:.2f}", "-c:v", "libx264", "-preset", "fast",
-               "-crf", "20", "-c:a", "aac", "-ar", "48000", "-ac", "2", shot_out]
+               "-crf", "20", "-c:a", "aac", "-ar", "48000", "-ac", "2", partial(shot_out)]
         result = run(cmd, check=False)
         if result.returncode:
+            discard(partial(shot_out))
             sys.exit(f"ffmpeg xfade failed {shot['i']}: {(result.stderr or '')[-300:]}")
     else:
         listb = os.path.join(work, f"lb{shot['i']:02d}.txt")
-        open(listb, "w", newline="\n").write(
-            "\n".join(f"file '{p.replace(chr(92), '/')}'" for p in seg_files))
+        write_list(listb, [concat_line(p) for p in seg_files])
         result = run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", listb,
                       "-i", wav, "-filter_complex",
                       "[1:a]loudnorm=I=-16:TP=-1.5:LRA=11,apad=pad_dur=0.6[a]",
@@ -260,19 +317,21 @@ for shot, rows in groups:
                       "-c:v", "copy" if all(p.startswith(work) for p in seg_files)
                       else "libx264",
                       "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-                      "-c:a", "aac", "-ar", "48000", "-ac", "2", shot_out],
+                      "-c:a", "aac", "-ar", "48000", "-ac", "2", partial(shot_out)],
                      check=False)
         if result.returncode:
+            discard(partial(shot_out))
             sys.exit(f"ffmpeg beat-concat failed {shot['i']}: {(result.stderr or '')[-300:]}")
 
-    concat.append(f"file '{shot_out.replace(chr(92), '/')}'")
+    commit(partial(shot_out), shot_out)
+    concat.append(concat_line(shot_out))
     cues.append((t + 0.15, t + 0.15 + dur, shot["narration"]))
     t += clip_len
     print(f"shot {shot['i']:02d} {cam:<9} {clip_len:5.2f}s  beats={len(rows)}  "
           f"total {t:6.1f}s", flush=True)
 
 listp = os.path.join(work, "list.txt")
-open(listp, "w").write("\n".join(concat))
+write_list(listp, concat)
 
 srt = os.path.join(work, "chapter.srt")
 write_srt(cues, srt)
@@ -285,6 +344,7 @@ run(["ffmpeg", "-y", "-i", joined,
             f"'FontName=Georgia,FontSize=21,PrimaryColour=&H00FFFFFF,"
             f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,MarginV=26'",
      "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-     "-c:a", "copy", "-movflags", "+faststart", out_mp4],
+     "-c:a", "copy", "-movflags", "+faststart", os.path.abspath(partial(out_mp4))],
     cwd=work, check=True)
+commit(os.path.abspath(partial(out_mp4)), out_mp4)
 print(f"ASSEMBLED {out_mp4} ({t:.1f}s)")
