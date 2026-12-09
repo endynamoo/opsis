@@ -85,19 +85,28 @@ def create(project_dir: Path, kind: str, targets: list[str], *,
 
 
 def _write(project_dir: Path, job: dict) -> None:
+    """Replace a job record atomically.
+
+    The temp name is unique per writer: the app (cancel) and the worker (finish)
+    are different processes, so a shared `<id>.json.tmp` let one replace move the
+    other's half-written file, or fail on a file the other had already moved.
+    """
     path = _path(project_dir, job["id"])
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f"{job['id']}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
     payload = json.dumps(job, indent=1, ensure_ascii=False)
     with _WRITE_LOCK:
         tmp.write_text(payload, encoding="utf-8")
-        for attempt in range(ROTATE_ATTEMPTS):
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                if attempt == ROTATE_ATTEMPTS - 1:
-                    raise
-                time.sleep(0.02 * (attempt + 1))
+        try:
+            for attempt in range(ROTATE_ATTEMPTS):
+                try:
+                    os.replace(tmp, path)
+                    return
+                except PermissionError:
+                    if attempt == ROTATE_ATTEMPTS - 1:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def load(project_dir: Path, job_id: str) -> dict:
@@ -153,9 +162,20 @@ def claim(project_dir: Path, worker_id: str) -> dict | None:
         except OSError:
             continue
         os.close(handle)
-        claim_path.write_text(worker_id, encoding="utf-8")
-        job.update(state="running", started=_now(), worker=worker_id)
-        _write(project_dir, job)
+        try:
+            claim_path.write_text(worker_id, encoding="utf-8")
+            # Read it again under the claim: a cancel that landed after the listing
+            # must win, not be overwritten with "running".
+            job = load(project_dir, job["id"])
+            if job.get("state") != "queued":
+                claim_path.unlink(missing_ok=True)
+                continue
+            job.update(state="running", started=_now(), worker=worker_id)
+            _write(project_dir, job)
+        except BaseException:
+            # A claim file with a queued job behind it blocks that job for good.
+            claim_path.unlink(missing_ok=True)
+            raise
         return job
     return None
 
@@ -175,6 +195,26 @@ def claim_any(projects_root: Path, worker_id: str) -> tuple[Path, dict] | None:
         if job:
             return project_dir, job
     return None
+
+
+def recover_orphans(projects_root: Path, reason: str) -> list[dict]:
+    """Fail every job left `running` by a worker that is gone.
+
+    Only the single worker that owns the queue may call this, at start-up: any job
+    still marked running then belongs to a process that was killed or crashed, and
+    would otherwise show as "working" forever.
+    """
+    recovered = []
+    for project_dir in scan(projects_root):
+        for job in list_for(project_dir):
+            if job.get("state") != "running":
+                continue
+            try:
+                recovered.append(finish(project_dir, job, "failed", reason))
+            except (OSError, ValueError):
+                continue
+            release_claim(project_dir, job["id"])
+    return recovered
 
 
 def release_claim(project_dir: Path, job_id: str) -> None:

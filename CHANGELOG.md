@@ -32,6 +32,26 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **A crashed or killed worker no longer leaves a job "working" forever.** A job still
+  marked running when the worker starts is now marked failed with the reason, Ctrl-C
+  mid-job records the job as failed, and a stale stop request no longer makes a freshly
+  started worker exit at once.
+- **One failed file write no longer stops the worker or strands a job.** The app and the
+  worker each write job records through their own temp file; a failed write while claiming
+  gives the claim back instead of leaving the job queued but unclaimable; a cancel that
+  lands just as the worker picks a job up now wins; and a bad loop iteration is logged and
+  retried instead of ending the worker.
+- **A storyboard lane that fails to start is stopped, not left holding the GPU.** If
+  llama-server never answers it is killed, and if it exits early the error says so at once.
+- **A half-written shot clip is never mistaken for a finished one.** Assemble writes every
+  clip and the film to a `.part` file and moves it into place only when ffmpeg succeeds, so
+  a failed or killed run cannot leave a truncated clip that the next run keeps as fresh.
+- **Assemble works when the data folder has an apostrophe or accents in it** (a Windows
+  user name such as O'Brien or José). The concat lists are escaped and written as UTF-8.
+- **Ping-pong extension works.** The ffmpeg command was always refused, so a short take
+  played short; a take longer than its beat is now cut to the beat instead of pushing the
+  shot's later beats off their narration pauses; and re-rendering a keyframe re-cuts the
+  shot that shows it.
 - **A take whose file is missing no longer breaks the timeline.** If `takes.json` pointed
   a beat at a take whose clip was deleted or never written, reading the part's timeline
   failed with a `TypeError`. That beat now shows its take with no duration.

@@ -61,7 +61,7 @@ class Lane:
             raise LaneError(f"llama-server is missing: {self.exe}")
         if not self.model or not Path(self.model).exists():
             raise LaneError(f"the storyboard model is missing: {self.model}")
-        proc.spawn([str(self.exe), "-m", str(self.model), "--device", "ROCm0",
+        child = proc.spawn([str(self.exe), "-m", str(self.model), "--device", "ROCm0",
                     "--host", "127.0.0.1", "--port",
                     self.base_url.rsplit(":", 1)[-1], "-c", str(self.context),
                     "--jinja", "--no-warmup", "--alias", ALIAS],
@@ -70,7 +70,16 @@ class Lane:
         while time.time() < deadline:
             if self.up():
                 return self
+            if child.poll() is not None:
+                raise LaneError(f"llama-server exited with code {child.returncode} before "
+                                f"answering on {self.base_url}")
             time.sleep(3)
+        # Left running, it would keep its VRAM and hold the port for the next try.
+        child.kill()
+        try:
+            child.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - best effort; the error below is the news
+            pass
         raise LaneError(f"the storyboard lane did not answer on {self.base_url}")
 
     def stop(self) -> None:
@@ -78,7 +87,7 @@ class Lane:
         proc.run(["powershell", "-NoProfile", "-Command",
                   f"(Get-NetTCPConnection -LocalPort {port} -State Listen "
                   f"-EA SilentlyContinue).OwningProcess | ForEach-Object "
-                  f"{{ Stop-Process -Id $_ -Force }}"], check=False)
+                  f"{{ Stop-Process -Id $_ -Force }}"], check=False, timeout=60)
 
     # -- work ----------------------------------------------------------
     def chat(self, messages: list[dict], *, temperature: float = 0.6,
