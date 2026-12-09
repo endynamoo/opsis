@@ -8,7 +8,7 @@ python-multipart>=0.0.33
 # opsis/ingest.py:extract_url still uses httpx for its fetch, and the URL tests
 # in tests/test_ingest.py import that module, so httpx has to stay installed.
 httpx2>=2.16.2
-httpx>=0.28
+httpx>=0.28.1
 pypdfium2>=5.15.2
 python-docx>=1.1
 trafilatura>=2.0
