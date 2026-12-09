@@ -206,12 +206,13 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 ### Unreleased
 
-**Fixed**
+**Security**
 
-- **A take whose file is missing no longer breaks the timeline.** If `takes.json` pointed a beat at a take whose clip was deleted or never written, reading the part's timeline failed with a `TypeError`. That beat now shows its take with no duration.
-- **Renders could die with no explanation, and the cause was ours.** ComfyUI was being terminated by cleanup code whose filter matched the shell that ran it, and by a supervisor that counted one server twice (a virtualenv's `python.exe` restarts the base interpreter with the same command line) and so reaped the parent of the server it meant to keep. Kills are now aimed: never this process or its parents, and a reap keeps the whole family of the pid it is told to keep. A death is reported with the exit code and the last log lines in the job.
-- **Opening `web/index.html` from disk now explains itself.** That page has no server behind it, so nothing loads and no clip plays - which reads as a broken app. It says so, gives the address that works, and names the scheduled task that serves it.
-- **One click to open the app.** `scripts/install_shortcut.ps1` puts *Opsis* on the desktop and in the start menu; it starts the server task if needed, then opens the app. Double-clicking `index.html` was the natural thing to try, and it was the wrong thing to try.
+- **Other websites can no longer drive Opsis.** The server only listens on this machine, but any page open in a browser could still send it a form post (stop the worker, queue renders, re-plan parts), and a page on a DNS name rebound to 127.0.0.1 could read the answers. Writes from another site and requests addressed to any name but this machine are now refused.
+- **A project or job id can no longer point outside its folder.** On Windows a backslash or drive in the id (`..%5C..%5Cx`) walked out of `projects/`, so a delete could remove a folder elsewhere. Such ids are now "no such project"/"no such job", and deleting a missing project answers 404 instead of a server error.
+- **Importing a link can no longer be bounced onto this machine.** Redirects are followed one hop at a time and each hop is checked before it is requested, and the download stops at 20 MB instead of after it.
+- **An EPUB can no longer inflate without limit.** Members are capped at 32 MB and a book at 256 MB inflated, checked before reading. Uploads stop reading at 64 MB, and extraction no longer stalls the server while it runs.
+- A heading pattern that is not a valid regex is now a 422 with the reason, not a server error, and patterns are capped at 200 characters. Part and chapter labels are escaped in the project view.
 
 ### 0.1.1 - 2026-11-17
 
@@ -219,12 +220,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-### 0.1.0 - 2026-11-17
-
-**Added**
-
-- Ingest for PDF, EPUB, DOCX, RTF, HTML and URLs, with Windows OCR and a text-layer fallback.
-
-*...and 46 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 51 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

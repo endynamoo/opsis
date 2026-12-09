@@ -24,6 +24,12 @@ SUPPORTED = TEXT_SUFFIXES | HTML_SUFFIXES | IMAGE_SUFFIXES | {".pdf", ".epub", "
 # A page with fewer characters than this is treated as a scan and sent to OCR.
 MIN_CHARS_PER_PAGE = 40
 MAX_DOWNLOAD = 20 * 1024 * 1024
+MAX_REDIRECTS = 5
+# An EPUB is a zip: 64 MB on disk can inflate to gigabytes. Sizes come from the
+# central directory and are checked before anything is inflated, and each read is
+# bounded so a member that lies about its size cannot get past the cap either.
+EPUB_MEMBER_MAX = 32 * 1024 * 1024
+EPUB_TOTAL_MAX = 256 * 1024 * 1024
 
 
 class ExtractError(Exception):
@@ -132,15 +138,29 @@ def _ocr_pdf_page(page, index: int) -> str:
         raise NeedsOcr(f"OCR failed on page {index + 1}: {exc}") from exc
 
 
+def _read_member(archive: zipfile.ZipFile, name: str, budget: list[int]) -> bytes:
+    """One member, refused if it (or the running total) is too large to inflate."""
+    info = archive.getinfo(name)
+    if info.file_size > EPUB_MEMBER_MAX or info.file_size > budget[0]:
+        raise ExtractError("this EPUB inflates to more than Opsis will read")
+    with archive.open(info) as handle:
+        data = handle.read(min(EPUB_MEMBER_MAX, budget[0]) + 1)
+    if len(data) > min(EPUB_MEMBER_MAX, budget[0]):
+        raise ExtractError("this EPUB inflates to more than Opsis will read")
+    budget[0] -= len(data)
+    return data
+
+
 def _epub_to_text(path: Path) -> str:
     from bs4 import BeautifulSoup
 
+    budget = [EPUB_TOTAL_MAX]
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         container = next((n for n in names if n.lower().endswith("container.xml")), None)
         if not container:
             raise ExtractError("EPUB has no META-INF/container.xml")
-        container_xml = archive.read(container).decode("utf-8", errors="replace")
+        container_xml = _read_member(archive, container, budget).decode("utf-8", errors="replace")
         soup = BeautifulSoup(container_xml, "xml")
         rootfile = soup.find("rootfile")
         if rootfile is None or not rootfile.get("full-path"):
@@ -148,7 +168,7 @@ def _epub_to_text(path: Path) -> str:
 
         opf = rootfile["full-path"]
         base = opf.rsplit("/", 1)[0] + "/" if "/" in opf else ""
-        opf_soup = BeautifulSoup(archive.read(opf).decode("utf-8", errors="replace"), "xml")
+        opf_soup = BeautifulSoup(_read_member(archive, opf, budget).decode("utf-8", errors="replace"), "xml")
 
         manifest = {}
         for item in opf_soup.find_all("item"):
@@ -168,7 +188,7 @@ def _epub_to_text(path: Path) -> str:
             member = base + href if base and not href.startswith(base) else href
             if member not in names:
                 continue
-            markup = archive.read(member).decode("utf-8", errors="replace")
+            markup = _read_member(archive, member, budget).decode("utf-8", errors="replace")
             page = BeautifulSoup(markup, "html.parser")
             for tag in page(["script", "style"]):
                 tag.decompose()
@@ -251,26 +271,50 @@ def _check_url(url: str) -> str:
     return url
 
 
+def _read_capped(response) -> bytes:
+    """The body, refused as soon as it passes MAX_DOWNLOAD rather than after."""
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_DOWNLOAD:
+        raise ExtractError("that page is too large to ingest")
+    chunks, total = [], 0
+    for chunk in response.iter_bytes():
+        total += len(chunk)
+        if total > MAX_DOWNLOAD:
+            raise ExtractError("that page is too large to ingest")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def extract_url(url: str, timeout: float = 10.0) -> str:
     """Fetch a link and return its readable text. Blocks internal addresses."""
     import httpx
 
-    _check_url(url)
     try:
-        with httpx.Client(follow_redirects=True, timeout=timeout) as client:
-            response = client.get(url)
-            response.raise_for_status()
-            _check_url(str(response.url))
-            content = response.content
-            if len(content) > MAX_DOWNLOAD:
-                raise ExtractError("that page is too large to ingest")
-            content_type = response.headers.get("content-type", "")
+        with httpx.Client(follow_redirects=False, timeout=timeout) as client:
+            for _hop in range(MAX_REDIRECTS + 1):
+                # Every hop is checked before it is requested: a public page that
+                # redirects to 127.0.0.1 must never get that request sent.
+                _check_url(url)
+                with client.stream("GET", url) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location", "")
+                        if not location:
+                            raise ExtractError("that link redirected nowhere")
+                        url = str(response.url.join(location))
+                        continue
+                    response.raise_for_status()
+                    content = _read_capped(response)
+                    content_type = response.headers.get("content-type", "")
+                    encoding = response.encoding
+                break
+            else:
+                raise ExtractError("that link redirected too many times")
     except httpx.HTTPError as exc:
         raise ExtractError(f"could not fetch that link: {exc}") from exc
 
     if "pdf" in content_type:
         raise ExtractError("a link to a PDF: download it and drop the file instead")
-    markup = content.decode(response.encoding or "utf-8", errors="replace")
+    markup = content.decode(encoding or "utf-8", errors="replace")
     text = _html_to_text(markup) if ("html" in content_type or "<html" in markup[:2000].lower()) else _tidy(markup)
     if not text:
         raise ExtractError("that page had no readable text")

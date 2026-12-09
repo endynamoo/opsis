@@ -89,8 +89,20 @@ def create(root: Path, title: str, author: str | None = None,
     return project
 
 
+def project_dir(root: Path, pid: str) -> Path:
+    """The folder for a project id, refusing any id that could leave `root`.
+
+    An id names one folder directly inside `root`. On Windows a URL segment may
+    carry a backslash or a drive (`..\\x`, `C:x`), which `Path` would happily walk.
+    """
+    if (not isinstance(pid, str) or not pid or pid in {".", ".."}
+            or any(ch in pid for ch in '/\\:\0') or pid != pid.strip()):
+        raise ValueError(f"not a project id: {pid!r}")
+    return Path(root) / pid
+
+
 def load(root: Path, pid: str) -> Project:
-    target = Path(root) / pid
+    target = project_dir(root, pid)
     path = target / PROJECT_FILE
     if not path.exists():
         raise FileNotFoundError(f"no project at {target}")
@@ -116,7 +128,7 @@ def list_all(root: Path) -> list[Project]:
 def delete(root: Path, pid: str) -> None:
     import shutil
 
-    target = Path(root) / pid
+    target = project_dir(root, pid)
     if not (target / PROJECT_FILE).exists():
         raise FileNotFoundError(pid)
     shutil.rmtree(target)

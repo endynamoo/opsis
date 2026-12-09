@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -39,7 +40,13 @@ def jobs_dir(project_dir: Path) -> Path:
     return Path(project_dir) / "jobs"
 
 
+_JOB_ID = re.compile(r"[0-9a-f]{8}")
+
+
 def _path(project_dir: Path, job_id: str) -> Path:
+    """A job's record. Ids are `secrets.token_hex(4)`; nothing else names a job."""
+    if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
+        raise FileNotFoundError(job_id)
     return jobs_dir(project_dir) / f"{job_id}.json"
 
 
