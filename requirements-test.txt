@@ -1,6 +1,6 @@
 # What the test suite imports. Deliberately excludes pywebview and winsdk so CI
 # installs in seconds; OCR tests skip when winsdk is absent.
-fastapi>=0.163.0
+fastapi>=0.165.0
 uvicorn[standard]>=0.34
 python-multipart>=0.0.33
 # Two HTTP clients, on purpose. fastapi.testclient runs on httpx2: starlette's
