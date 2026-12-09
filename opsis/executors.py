@@ -351,26 +351,28 @@ def _beat_text(shot: dict, k: int) -> str:
 def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
                   params: dict) -> int:
     """Append an empty take slot, promoting the bare clip to take 0 first."""
-    data = takes.load(folder)
-    entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
-    entry.setdefault("takes", [])
-    if not entry["takes"]:
-        bare = f"m{shot:02d}_{beat}.mp4"
-        if (folder / "motion" / bare).exists():
-            entry["takes"].append({"file": bare, "secs": None, "seed": None,
-                                   "params": {"implicit": True}})
-    entry["takes"].append({"file": "", "secs": None, "seed": seed, "params": params})
-    takes.save(folder, data)
-    return len(entry["takes"]) - 1
+    with takes.editing(folder):
+        data = takes.load(folder)
+        entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
+        entry.setdefault("takes", [])
+        if not entry["takes"]:
+            bare = f"m{shot:02d}_{beat}.mp4"
+            if (folder / "motion" / bare).exists():
+                entry["takes"].append({"file": bare, "secs": None, "seed": None,
+                                       "params": {"implicit": True}})
+        entry["takes"].append({"file": "", "secs": None, "seed": seed, "params": params})
+        takes.save(folder, data)
+        return len(entry["takes"]) - 1
 
 
 def _commit_take(folder: Path, shot: int, beat: int, index: int,
                  name: str, secs: float | None) -> None:
-    data = takes.load(folder)
-    entry = data[takes.key(shot, beat)]
-    entry["takes"][index].update(file=name, secs=secs)
-    entry["current"] = index
-    takes.save(folder, data)
+    with takes.editing(folder):
+        data = takes.load(folder)
+        entry = data[takes.key(shot, beat)]
+        entry["takes"][index].update(file=name, secs=secs)
+        entry["current"] = index
+        takes.save(folder, data)
 
 
 def _copy_into_comfy_input(frame: Path, name: str, cfg) -> None:

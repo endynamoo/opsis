@@ -34,6 +34,10 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **Two changes at once no longer undo each other.** Edits to one project (its look, a
+  workspace, re-segmenting) now take turns instead of the second save overwriting the
+  first, and the worker adding a take while you switch takes keeps both changes.
+  `project.json`, `takes.json` and `shots.json` are written through per-writer temp files.
 - **An interrupted re-voice no longer leaves the timeline wrong.** Each shot's new length
   is written to `shots.json` as soon as its narration is saved, instead of once at the end,
   so a run that dies halfway no longer leaves new audio beside old timings for good.
