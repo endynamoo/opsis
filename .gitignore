@@ -14,6 +14,13 @@ dist/
 projects/
 *.mp4
 *.wav
+*.db
+
+# secrets and local agent state
+.env
+.env.*
+.claude/settings.local.json
+.claude/worktrees/
 
 # editor / OS
 .vscode/

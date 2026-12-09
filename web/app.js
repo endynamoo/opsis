@@ -22,7 +22,7 @@ function mediaUrl(pid, partId, rel) {
 }
 
 function escapeHtml(text) {
-  return String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  return String(text).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
 /* Times are always m:ss so a timeline number never needs a unit guess. */
@@ -188,7 +188,7 @@ async function loadProjects() {
       box.appendChild(row);
     });
   } catch (err) {
-    box.innerHTML = `<p class="empty">Could not list projects: ${err.message}</p>`;
+    box.innerHTML = `<p class="empty">Could not list projects: ${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -372,7 +372,7 @@ async function openProject(id) {
 
   const select = $("#ws-part");
   select.innerHTML = p.parts.map((part) =>
-    `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+    `<option value="${escapeHtml(part.id)}">${escapeHtml(part.chapter)} ${escapeHtml(part.label)}</option>`).join("");
 
   renderChapters(p);
 }
@@ -484,7 +484,7 @@ async function replan() {
     current = await api(`/api/projects/${current.id}/parts`, { method: "POST", body: form });
     say($("#d-status"), `${current.parts.length} parts.`, "ok");
     $("#ws-part").innerHTML = current.parts.map((part) =>
-      `<option value="${part.id}">${part.chapter} ${part.label}</option>`).join("");
+      `<option value="${escapeHtml(part.id)}">${escapeHtml(part.chapter)} ${escapeHtml(part.label)}</option>`).join("");
     renderChapters(current);
     await loadProjects();
   } catch (err) {
@@ -873,7 +873,8 @@ function takesLine(entry) {
 /* ----------------------------------------------------------- continuity */
 function sourceLabel(fact) {
   const p = (fact && fact.provenance) || {};
-  return `${p.chapter || "?"} s${String(p.shot || 0).padStart(2, "0")} b${p.beat || 0}`;
+  // Provenance comes from a model's reply, so it is text, never markup.
+  return escapeHtml(`${p.chapter || "?"} s${String(p.shot || 0).padStart(2, "0")} b${p.beat || 0}`);
 }
 
 function findingHtml(finding, withTarget) {
@@ -882,7 +883,7 @@ function findingHtml(finding, withTarget) {
   const label = sourceLabel(fact);
   const why = fact.statement ? `<b>${escapeHtml(fact.statement)}</b>` : "";
   const cross = provenance.part === cockpit.partId
-    ? `<a href="#" data-src="${String(provenance.shot || 0).padStart(2, "0")}_${provenance.beat || 0}">${label}</a>`
+    ? `<a href="#" data-src="${escapeHtml(`${String(provenance.shot || 0).padStart(2, "0")}_${provenance.beat || 0}`)}">${label}</a>`
     : `<span class="xref">${label}</span>`;
   const target = withTarget
     ? ` data-target="${escapeHtml(finding.target || "")}" class="finding ${escapeHtml(finding.severity)} clickable"`

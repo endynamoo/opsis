@@ -18,7 +18,7 @@ for files actually present).
 | VAE (A14B path) | `Wan2_1_VAE_bf16.safetensors` | 0.24 GB | `Kijai/WanVideo_comfy` | **not declared** (upstream is Apache-2.0) |
 | keyframes | `FLUX.2-klein-4B` bf16 (14.9 GB resident) or the q4 GGUF (2.43 GB, ~5 GB peak) | 8 / 2.4 GB | `black-forest-labs/FLUX.2-klein-4B`, `unsloth/FLUX.2-klein-4B-GGUF` | **Apache-2.0** |
 | storyboard lane | Qwen3-4B-Instruct GGUF | 2.5 GB | `lmstudio-community/Qwen3-4B-Instruct-2507-GGUF` | **Apache-2.0** |
-| narration | Chatterbox-Turbo | — | local spike venv | see `docs/licenses.md` |
+| narration | Chatterbox-Turbo | — | local spike venv | **not yet recorded** (`docs/licenses.md` does not cover it; a known gap) |
 
 ### Provenance we verified
 
@@ -77,7 +77,7 @@ swapped block still crosses PCIe each step. Sizing down only pays when you also
 [STATUS.md](STATUS.md)). Every one of those is a `MotionConfig` field or a job `params`
 entry, so the benchmark matrix below is a parameter change, not a code change.
 
-## Measured on this box
+## Measured on the author's machine
 
 RX 9070 XT, 16 GB, ROCm 7.14. Peak is Comfy's own line
 (`[Sampling] Max allocated memory`), wall time is the job's start-to-finish.
@@ -124,6 +124,7 @@ the driver's kernels improve.
 ## Sharing the card
 
 Budget on a 15.92 GB card with Rhapsode's `fluxgen --serve` beside us:
+
 | occupant | GB |
 |---|---|
 | Opsis motion, Q3_K_M, 49–81 f, swap 20 | 7.1 |
@@ -133,8 +134,13 @@ Budget on a 15.92 GB card with Rhapsode's `fluxgen --serve` beside us:
 | **total** | **~15.3** — fits, with little slack |
 
 Q4_K_M does **not** fit in that list (10.9 + 5.2 + 1.5 is already over). That is why
-`config.json` now defaults motion to `Q3_K_M`, 4 steps, swap 20, and why a job that wants
-Q4 has to ask for it explicitly.
+`config.json` defaults motion to `Q3_K_M` and 4 steps, and why a job that wants Q4 has
+to ask for it explicitly.
+
+`blocks_to_swap` was 20 in this budget, but two beats then died at the first sampling
+step, so the default in `opsis/config.py` (`DEFAULT_MOTION`) is now **30**: it peaks
+near 13.5 GB and rendered four beats in a row. That leaves no room for a co-tenant on
+the card; a job can still pass a lower value.
 
 ## Benchmark matrix (partly run)
 

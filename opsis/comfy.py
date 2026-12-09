@@ -33,7 +33,6 @@ import urllib.request
 from pathlib import Path
 
 from . import proc
-from .proc import ancestors, parents
 
 DEFAULT_URL = "http://127.0.0.1:8189"
 STARTUP_SECONDS = 180
@@ -73,6 +72,10 @@ def _http_json(url: str, timeout: float = 15.0, payload: dict | None = None):
 
 class ComfyError(RuntimeError):
     pass
+
+
+class Interrupted(ComfyError):
+    """The caller asked to stop; the prompt was taken out of Comfy's queue."""
 
 
 # ----------------------------------------------------------------- helpers
@@ -507,11 +510,27 @@ class Comfy:
                 return plain
         return None
 
+    def interrupt(self, prompt_id: str) -> None:
+        """Take a prompt out of Comfy's queue, and stop it if it is the one running.
+
+        Without this a cancelled or timed-out render keeps the GPU busy until it
+        finishes. Best effort: Comfy may already be gone.
+        """
+        for path, payload in (("/queue", {"delete": [prompt_id]}),
+                              ("/interrupt", {"prompt_id": prompt_id})):
+            try:
+                self.post_json(f"{self.base_url}{path}", payload)
+            except Exception:  # noqa: BLE001
+                pass
+
     def wait(self, prompt_id: str, *, timeout: float = 1800.0,
-             poll: float = 5.0) -> Path:
+             poll: float = 5.0, should_stop=None) -> Path:
         deadline = time.time() + timeout
         missed = 0
         while time.time() < deadline:
+            if should_stop is not None and should_stop():
+                self.interrupt(prompt_id)
+                raise Interrupted(f"stopped while Comfy was rendering {prompt_id}")
             # A child we started is checked cheaply and fails at once: waiting out
             # three refused polls for a process that is provably gone helps nobody.
             if self.supervisor.poll() is not None:
@@ -538,6 +557,7 @@ class Comfy:
                     return found
                 raise ComfyError(f"Comfy finished {prompt_id} with no output file")
             time.sleep(poll)
+        self.interrupt(prompt_id)
         raise ComfyError(f"Comfy did not finish {prompt_id} within {timeout:.0f}s")
 
     def stop(self) -> bool:

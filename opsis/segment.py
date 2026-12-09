@@ -19,7 +19,10 @@ from .pipeline.segment import segment_text as _segment_text
 WHOLE_CHAPTER_THRESHOLD = 20
 
 HEADING_HINT = re.compile(r"^(?:chapter|part|book|series|canto)\s+[0-9ivxlc]+", re.I)
-ROMAN_LINE = re.compile(r"^[IVXLC]{1,6}\.?(?:\s+\S.{0,70})?$")
+# "I know." is a sentence, not chapter I: a lone I followed by a lowercase word is
+# first-person prose, and a first-person novel has hundreds of those short lines.
+ROMAN_PATTERN = r"^(?!I\s+[a-z])[IVXLC]{1,6}\.?(?:\s+\S.{0,70})?$"
+ROMAN_LINE = re.compile(ROMAN_PATTERN)
 
 
 def guess_heading_regex(raw: str, minimum: int = 3) -> str | None:
@@ -34,7 +37,7 @@ def guess_heading_regex(raw: str, minimum: int = 3) -> str | None:
         return r"(?i)^(?:chapter|part|book|series|canto)\s+[0-9ivxlc]+"
     romans = [p for p in paras if len(p) <= 80 and ROMAN_LINE.match(p)]
     if len(romans) >= minimum:
-        return r"^[IVXLC]{1,6}\.?(?:\s+\S.{0,70})?$"
+        return ROMAN_PATTERN
     return None
 
 

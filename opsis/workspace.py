@@ -87,6 +87,8 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
         current = view["takes"][view["current"]] if view["takes"] else None
         # A clip can exist and still be unprobeable (a half-written or corrupt file); that
         # is a bad beat, not a reason to lose the whole timeline.
+        # A take can be recorded in takes.json while its file is gone (deleted, or a
+        # render that never wrote it): probe_seconds() then returns None.
         current_secs = probe_seconds(motion / current["file"]) if current else None
         entry = by_shot.setdefault(shot["i"], {
             "i": shot["i"],

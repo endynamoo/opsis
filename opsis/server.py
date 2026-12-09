@@ -8,17 +8,20 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, beats as beats_mod, config as config_mod, continuity, thumbs,
-               engine, ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
+               engine, guard, ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 MAX_UPLOAD = 64 * 1024 * 1024
+MAX_HEADING_REGEX = 200
 SOURCE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -82,6 +85,14 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
 
     app = FastAPI(title="Opsis", version=__version__)
 
+    @app.middleware("http")
+    async def browser_guard(request: Request, call_next):
+        client = request.client.host if request.client else ""
+        reason = guard.refusal(request.method, request.headers, client)
+        if reason:
+            return JSONResponse({"detail": reason}, status_code=403)
+        return await call_next(request)
+
     # ------------------------------------------------------------ health
     @app.get("/api/health")
     def health():
@@ -124,13 +135,13 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
 
         source_kind, source_name, extracted = "none", "", ""
         if file is not None and file.filename:
-            raw = await file.read()
+            raw = await file.read(MAX_UPLOAD + 1)
             if len(raw) > MAX_UPLOAD:
                 raise HTTPException(413, "that file is larger than 64 MB")
             source_name = _safe_name(file.filename)
             source_kind = "file"
             try:
-                extracted = _extract_bytes(source_name, raw)
+                extracted = await run_in_threadpool(_extract_bytes, source_name, raw)
             except ingest.NeedsOcr as exc:
                 raise HTTPException(415, str(exc)) from exc
             except ingest.ExtractError as exc:
@@ -140,7 +151,7 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         elif url.strip():
             source_kind, source_name = "url", url.strip()
             try:
-                extracted = ingest.extract_url(url.strip())
+                extracted = await run_in_threadpool(ingest.extract_url, url.strip())
             except ingest.ExtractError as exc:
                 raise HTTPException(502, str(exc)) from exc
         else:
@@ -173,16 +184,16 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
                     image: str | None = Form(None),
                     voice: str | None = Form(None),
                     director: str | None = Form(None)):
-        project = _load(pid)
-        look = project.data.setdefault("look", {})
-        for key, value in (("style", style), ("subject", subject),
-                           ("identity", identity), ("image", image), ("voice", voice)):
-            if value is not None:
-                look[key] = value
-        if director is not None:
-            project.data.setdefault("prompts", {})["director"] = director
-        project.save()
-        return _project_payload(cfg, project)
+        with _editing(pid) as project:
+            look = project.data.setdefault("look", {})
+            for key, value in (("style", style), ("subject", subject),
+                               ("identity", identity), ("image", image), ("voice", voice)):
+                if value is not None:
+                    look[key] = value
+            if director is not None:
+                project.data.setdefault("prompts", {})["director"] = director
+            project.save()
+            return _project_payload(cfg, project)
 
     @app.get("/api/projects/{pid}/text")
     def get_text(pid: str):
@@ -194,54 +205,63 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
 
     @app.post("/api/projects/{pid}/segment")
     def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0)):
-        project = _load(pid)
-        path = project.source_dir / "extracted.txt"
-        if not path.exists():
-            raise HTTPException(422, "this project has no text to segment")
-        raw = path.read_text(encoding="utf-8")
-        size = part_size or project.data.get("part_size", cfg.part_size)
-        chapters = segment.segment_text(raw, heading_regex or None)
-        segment.write_chapters(project, chapters, per_part=size)
-        return _project_payload(cfg, project)
+        with _editing(pid) as project:
+            path = project.source_dir / "extracted.txt"
+            if not path.exists():
+                raise HTTPException(422, "this project has no text to segment")
+            raw = path.read_text(encoding="utf-8")
+            size = part_size or project.data.get("part_size", cfg.part_size)
+            if len(heading_regex) > MAX_HEADING_REGEX:
+                raise HTTPException(422, f"a heading pattern is at most {MAX_HEADING_REGEX} characters")
+            try:
+                chapters = segment.segment_text(raw, heading_regex or None)
+            except re.error as exc:
+                raise HTTPException(422, f"that heading pattern is not a valid regex: {exc}") from exc
+            segment.write_chapters(project, chapters, per_part=size)
+            return _project_payload(cfg, project)
 
     @app.post("/api/projects/{pid}/parts")
     def replan_parts(pid: str, part_size: int = Form(...), force: bool = Form(False)):
-        project = _load(pid)
-        chapters = segment.load_chapters(project)
-        if not chapters:
-            raise HTTPException(422, "segment the book first")
-        if part_size < 1:
-            raise HTTPException(422, "part size must be at least 1 paragraph")
-        if not force:
-            busy = [p["id"] for p in project.data.get("parts", []) if _part_has_artifacts(project, p)]
-            if busy:
-                raise HTTPException(
-                    409,
-                    "these parts already have rendered work: " + ", ".join(busy)
-                    + " — pass force=true to re-plan anyway")
-        segment.write_chapters(project, chapters, per_part=part_size)
-        return _project_payload(cfg, project)
+        with _editing(pid) as project:
+            chapters = segment.load_chapters(project)
+            if not chapters:
+                raise HTTPException(422, "segment the book first")
+            if part_size < 1:
+                raise HTTPException(422, "part size must be at least 1 paragraph")
+            if not force:
+                busy = [p["id"] for p in project.data.get("parts", []) if _part_has_artifacts(project, p)]
+                if busy:
+                    raise HTTPException(
+                        409,
+                        "these parts already have rendered work: " + ", ".join(busy)
+                        + " — pass force=true to re-plan anyway")
+            segment.write_chapters(project, chapters, per_part=part_size)
+            return _project_payload(cfg, project)
 
     @app.delete("/api/projects/{pid}", status_code=204)
     def delete_project(pid: str):
-        store.delete(cfg.projects_dir, pid)
+        try:
+            with _editing(pid):
+                store.delete(cfg.projects_dir, pid)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(404, "no such project") from exc
         return Response(status_code=204)
 
     # ------------------------------------------------------- workspaces
     @app.post("/api/projects/{pid}/workspaces")
     def attach_workspace(pid: str, part_id: str = Form(...), path: str = Form(...)):
-        project = _load(pid)
-        parts = {p["id"]: p for p in project.data.get("parts", [])}
-        if part_id not in parts:
-            raise HTTPException(422, "no such part in this project")
-        target = Path(path).expanduser()
-        if not target.is_dir():
-            raise HTTPException(422, "that path is not a folder")
-        if not (target / "shots.json").exists():
-            raise HTTPException(422, "that folder has no shots.json — not a workspace")
-        project.data.setdefault("workspaces", {})[part_id] = str(target.resolve())
-        project.save()
-        return _project_payload(cfg, project)
+        with _editing(pid) as project:
+            parts = {p["id"]: p for p in project.data.get("parts", [])}
+            if part_id not in parts:
+                raise HTTPException(422, "no such part in this project")
+            target = Path(path).expanduser()
+            if not target.is_dir():
+                raise HTTPException(422, "that path is not a folder")
+            if not (target / "shots.json").exists():
+                raise HTTPException(422, "that folder has no shots.json — not a workspace")
+            project.data.setdefault("workspaces", {})[part_id] = str(target.resolve())
+            project.save()
+            return _project_payload(cfg, project)
 
     @app.get("/api/projects/{pid}/parts/{part_id}/timeline")
     def part_timeline(pid: str, part_id: str):
@@ -445,10 +465,20 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             response.headers["cache-control"] = "no-store"
             return response
 
+    @contextmanager
+    def _editing(pid: str):
+        """The project, loaded under its lock, for a load-change-save."""
+        try:
+            lock = store.lock_for(cfg.projects_dir, pid)
+        except ValueError as exc:
+            raise HTTPException(404, "no such project") from exc
+        with lock:
+            yield _load(pid)
+
     def _load(pid: str) -> store.Project:
         try:
             return store.load(cfg.projects_dir, pid)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             raise HTTPException(404, "no such project") from exc
 
     return app

@@ -24,6 +24,12 @@ SUPPORTED = TEXT_SUFFIXES | HTML_SUFFIXES | IMAGE_SUFFIXES | {".pdf", ".epub", "
 # A page with fewer characters than this is treated as a scan and sent to OCR.
 MIN_CHARS_PER_PAGE = 40
 MAX_DOWNLOAD = 20 * 1024 * 1024
+MAX_REDIRECTS = 5
+# An EPUB is a zip: 64 MB on disk can inflate to gigabytes. Sizes come from the
+# central directory and are checked before anything is inflated, and each read is
+# bounded so a member that lies about its size cannot get past the cap either.
+EPUB_MEMBER_MAX = 32 * 1024 * 1024
+EPUB_TOTAL_MAX = 256 * 1024 * 1024
 
 
 class ExtractError(Exception):
@@ -132,15 +138,46 @@ def _ocr_pdf_page(page, index: int) -> str:
         raise NeedsOcr(f"OCR failed on page {index + 1}: {exc}") from exc
 
 
+def _read_member(archive: zipfile.ZipFile, name: str, budget: list[int]) -> bytes:
+    """One member, refused if it (or the running total) is too large to inflate."""
+    info = archive.getinfo(name)
+    if info.file_size > EPUB_MEMBER_MAX or info.file_size > budget[0]:
+        raise ExtractError("this EPUB inflates to more than Opsis will read")
+    with archive.open(info) as handle:
+        data = handle.read(min(EPUB_MEMBER_MAX, budget[0]) + 1)
+    if len(data) > min(EPUB_MEMBER_MAX, budget[0]):
+        raise ExtractError("this EPUB inflates to more than Opsis will read")
+    budget[0] -= len(data)
+    return data
+
+
+def _epub_member(base: str, href: str, names: set[str]) -> str | None:
+    """The zip name a manifest href points at.
+
+    Hrefs are URLs relative to the OPF: `Text/ch%201.xhtml` and `../OEBPS/x.xhtml`
+    are both valid and both name files that a literal lookup misses.
+    """
+    import posixpath
+    from urllib.parse import unquote
+
+    decoded = unquote(href)
+    for candidate in (posixpath.normpath(posixpath.join(base, decoded)),
+                      decoded, base + href, href):
+        if candidate in names:
+            return candidate
+    return None
+
+
 def _epub_to_text(path: Path) -> str:
     from bs4 import BeautifulSoup
 
+    budget = [EPUB_TOTAL_MAX]
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         container = next((n for n in names if n.lower().endswith("container.xml")), None)
         if not container:
             raise ExtractError("EPUB has no META-INF/container.xml")
-        container_xml = archive.read(container).decode("utf-8", errors="replace")
+        container_xml = _read_member(archive, container, budget).decode("utf-8", errors="replace")
         soup = BeautifulSoup(container_xml, "xml")
         rootfile = soup.find("rootfile")
         if rootfile is None or not rootfile.get("full-path"):
@@ -148,7 +185,7 @@ def _epub_to_text(path: Path) -> str:
 
         opf = rootfile["full-path"]
         base = opf.rsplit("/", 1)[0] + "/" if "/" in opf else ""
-        opf_soup = BeautifulSoup(archive.read(opf).decode("utf-8", errors="replace"), "xml")
+        opf_soup = BeautifulSoup(_read_member(archive, opf, budget).decode("utf-8", errors="replace"), "xml")
 
         manifest = {}
         for item in opf_soup.find_all("item"):
@@ -165,10 +202,10 @@ def _epub_to_text(path: Path) -> str:
 
         chunks = []
         for href in order:
-            member = base + href if base and not href.startswith(base) else href
-            if member not in names:
+            member = _epub_member(base, href, names)
+            if member is None:
                 continue
-            markup = archive.read(member).decode("utf-8", errors="replace")
+            markup = _read_member(archive, member, budget).decode("utf-8", errors="replace")
             page = BeautifulSoup(markup, "html.parser")
             for tag in page(["script", "style"]):
                 tag.decompose()
@@ -192,11 +229,43 @@ def _docx_to_text(path: Path) -> str:
 _RTF_SPECIAL = {"par": "\n", "line": "\n", "tab": "\t"}
 
 
+# Groups whose text is never part of the document: font, colour and style tables,
+# document info, and every `{\*...}` destination a reader may ignore.
+_RTF_SKIP = re.compile(r"\{\\(?:\*|fonttbl|colortbl|stylesheet|info|listtable|"
+                       r"listoverridetable|rsidtbl|generator|pict|themedata|"
+                       r"colorschememapping|latentstyles|datastore)")
+
+
+def _rtf_drop_groups(raw: str) -> str:
+    out, i = [], 0
+    while True:
+        found = _RTF_SKIP.search(raw, i)
+        if not found:
+            out.append(raw[i:])
+            return "".join(out)
+        out.append(raw[i:found.start()])
+        depth, j = 0, found.start()
+        while j < len(raw):
+            ch = raw[j]
+            if ch == "\\":
+                j += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        i = j + 1
+
+
 def _rtf_to_text(path: Path) -> str:
-    raw = _read_text_file(path)
+    raw = _rtf_drop_groups(_read_text_file(path))
     text = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]).decode("cp1252", "replace"), raw)
     text = re.sub(r"\\u(-?\d+)\??", lambda m: chr(int(m.group(1)) % 65536), text)
-    text = re.sub(r"\\([a-zA-Z]+)\s?-?", lambda m: _RTF_SPECIAL.get(m.group(1), ""), text)
+    # A control word may carry a numeric argument (\fs24, \li-360) and ends at one space.
+    text = re.sub(r"\\([a-zA-Z]+)(?:-?\d+)? ?", lambda m: _RTF_SPECIAL.get(m.group(1), ""), text)
     text = re.sub(r"\\[^a-zA-Z]", "", text)
     text = text.replace("{", "").replace("}", "")
     return _tidy(text)
@@ -233,6 +302,16 @@ def extract(path: Path) -> str:
 
 
 def _check_url(url: str) -> str:
+    _vetted_address(url)
+    return url
+
+
+def _vetted_address(url: str) -> str:
+    """The public address this link resolves to, or ExtractError.
+
+    The request is then sent to this exact address: resolving again at connect
+    time would let a DNS name answer "public" here and "127.0.0.1" there.
+    """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         raise ExtractError("only http and https links are supported")
@@ -248,29 +327,71 @@ def _check_url(url: str) -> str:
         if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
                 or ip.is_multicast or ip.is_unspecified):
             raise ExtractError("that link points inside this machine or network; refusing")
-    return url
+    if not addresses:
+        raise ExtractError(f"could not resolve {host}")
+    return addresses[0]
+
+
+def _pinned_request(client, url: str, address: str):
+    """GET `url`, connecting to `address`, with the real name for Host and TLS."""
+    import httpx
+
+    logical = httpx.URL(url)
+    ip = ipaddress.ip_address(address)
+    pinned = logical.copy_with(host=str(ip))
+    host_header = logical.netloc.decode("ascii")
+    return client.build_request("GET", pinned, headers={"Host": host_header},
+                                extensions={"sni_hostname": logical.host})
+
+
+def _read_capped(response) -> bytes:
+    """The body, refused as soon as it passes MAX_DOWNLOAD rather than after."""
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_DOWNLOAD:
+        raise ExtractError("that page is too large to ingest")
+    chunks, total = [], 0
+    for chunk in response.iter_bytes():
+        total += len(chunk)
+        if total > MAX_DOWNLOAD:
+            raise ExtractError("that page is too large to ingest")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def extract_url(url: str, timeout: float = 10.0) -> str:
     """Fetch a link and return its readable text. Blocks internal addresses."""
     import httpx
 
-    _check_url(url)
     try:
-        with httpx.Client(follow_redirects=True, timeout=timeout) as client:
-            response = client.get(url)
-            response.raise_for_status()
-            _check_url(str(response.url))
-            content = response.content
-            if len(content) > MAX_DOWNLOAD:
-                raise ExtractError("that page is too large to ingest")
-            content_type = response.headers.get("content-type", "")
+        with httpx.Client(follow_redirects=False, timeout=timeout) as client:
+            for _hop in range(MAX_REDIRECTS + 1):
+                # Every hop is checked before it is requested: a public page that
+                # redirects to 127.0.0.1 must never get that request sent.
+                address = _vetted_address(url)
+                response = client.send(_pinned_request(client, url, address), stream=True)
+                try:
+                    if response.is_redirect:
+                        location = response.headers.get("location", "")
+                        if not location:
+                            raise ExtractError("that link redirected nowhere")
+                        # Relative to the link as written, not the pinned address.
+                        url = str(httpx.URL(url).join(location))
+                        continue
+                    response.raise_for_status()
+                    content = _read_capped(response)
+                    content_type = response.headers.get("content-type", "")
+                    encoding = response.encoding
+                finally:
+                    response.close()
+                break
+            else:
+                raise ExtractError("that link redirected too many times")
     except httpx.HTTPError as exc:
         raise ExtractError(f"could not fetch that link: {exc}") from exc
 
     if "pdf" in content_type:
         raise ExtractError("a link to a PDF: download it and drop the file instead")
-    markup = content.decode(response.encoding or "utf-8", errors="replace")
+    markup = content.decode(encoding or "utf-8", errors="replace")
     text = _html_to_text(markup) if ("html" in content_type or "<html" in markup[:2000].lower()) else _tidy(markup)
     if not text:
         raise ExtractError("that page had no readable text")

@@ -18,7 +18,6 @@ import argparse
 import json
 import re
 import shutil
-import sys
 import time
 from pathlib import Path
 
@@ -99,7 +98,13 @@ def user_prompt(shot: dict, subject: str, style: str, *,
 
 
 def parse_beats(text: str) -> list[str]:
-    """Pull the JSON array out of whatever the model wrapped it in."""
+    """Pull the JSON array out of whatever the model wrapped it in.
+
+    A model can answer with null content or an array of anything; only strings are
+    beats, and a reply with none is an empty list (the caller retries), not a crash.
+    """
+    if not isinstance(text, str):
+        return []
     cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
     start, end = cleaned.find("["), cleaned.rfind("]")
     if start == -1 or end == -1 or end < start:
@@ -108,13 +113,15 @@ def parse_beats(text: str) -> list[str]:
         values = json.loads(cleaned[start:end + 1])
     except ValueError:
         return []
-    beats = [str(v).strip() for v in values if str(v).strip()]
+    if not isinstance(values, list):
+        return []
+    beats = [v.strip() for v in values if isinstance(v, str) and v.strip()]
     return beats[:MAX_BEATS]
 
 
 def body_only(beat: str, subject: str) -> bool:
     """True when a beat shows a body part and never mentions its owner."""
-    if subject and subject.split()[0].lower() in beat.lower():
+    if subject and subject.strip() and subject.split()[0].lower() in beat.lower():
         return False
     if ESTABLISHED.search(beat) and not BODY_ONLY.match(beat):
         return False
@@ -126,7 +133,7 @@ def vet(beats: list[str], subject: str) -> list[str]:
     problems = []
     if len(beats) < MIN_BEATS:
         problems.append(f"give at least {MIN_BEATS} beats")
-    if beats and subject and subject.split()[0].lower() not in beats[0].lower():
+    if beats and subject and subject.strip() and subject.split()[0].lower() not in beats[0].lower():
         problems.append(f"the first beat must name {subject}")
     for beat in beats:
         if body_only(beat, subject):

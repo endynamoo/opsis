@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -52,16 +53,34 @@ class Project:
     def save(self) -> Path:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.data["updated"] = now()
-        tmp = self.file.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.file)
+        _write(self.data, self.file)
         return self.file
 
 
 def _write(data: dict, path: Path) -> None:
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    # One temp name per writer: two saves sharing `.json.tmp` could interleave.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def lock_for(root: Path, pid: str) -> threading.Lock:
+    """One lock per project, for a load-change-save of project.json.
+
+    The API serves requests on a thread pool, so two edits to one project (the
+    look and a workspace attach) could each load the old file and the second
+    save would undo the first. Only this process writes project.json.
+    """
+    key = str(project_dir(root, pid).resolve()).lower()
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.Lock())
 
 
 def create(root: Path, title: str, author: str | None = None,
@@ -89,8 +108,20 @@ def create(root: Path, title: str, author: str | None = None,
     return project
 
 
+def project_dir(root: Path, pid: str) -> Path:
+    """The folder for a project id, refusing any id that could leave `root`.
+
+    An id names one folder directly inside `root`. On Windows a URL segment may
+    carry a backslash or a drive (`..\\x`, `C:x`), which `Path` would happily walk.
+    """
+    if (not isinstance(pid, str) or not pid or pid in {".", ".."}
+            or any(ch in pid for ch in '/\\:\0') or pid != pid.strip()):
+        raise ValueError(f"not a project id: {pid!r}")
+    return Path(root) / pid
+
+
 def load(root: Path, pid: str) -> Project:
-    target = Path(root) / pid
+    target = project_dir(root, pid)
     path = target / PROJECT_FILE
     if not path.exists():
         raise FileNotFoundError(f"no project at {target}")
@@ -116,7 +147,7 @@ def list_all(root: Path) -> list[Project]:
 def delete(root: Path, pid: str) -> None:
     import shutil
 
-    target = Path(root) / pid
+    target = project_dir(root, pid)
     if not (target / PROJECT_FILE).exists():
         raise FileNotFoundError(pid)
     shutil.rmtree(target)

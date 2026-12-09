@@ -9,7 +9,7 @@ Open the app (`.\launch.ps1`) or the browser at the port it prints.
 - **Or paste text**, **or give a link** — the link's article text is extracted; private
   and loopback addresses are refused.
 - **Paragraphs per part** decides the unit that gets rendered. 13 is the proven size
-  (22 shots, ~12 minutes of film). You can change it later; parts are re-planned, and
+  (22 shots, 52 beats, 412.8 s on the timeline). You can change it later; parts are re-planned, and
   anything that already has rendered work needs `force`.
 
 A project folder appears under `%LOCALAPPDATA%\Opsis\projects\<slug>\` with the source
@@ -24,7 +24,8 @@ existing workspace — a folder containing `shots.json`:
 2. In **Attach a workspace**, paste the folder and pick the part.
 3. `Attach`. The part's row gains an **open** button.
 
-The one proven workspace is `C:\Apps\FaradayFilm\batch\ch01_1-13`.
+The one proven workspace is `ch01_1-13` on the author's machine
+(`C:\Apps\FaradayFilm\batch\ch01_1-13`); no workspace ships with the repository.
 
 ## 3. The cockpit
 
@@ -94,7 +95,7 @@ in the queue, which is safe.
 | `%LOCALAPPDATA%\Opsis\config.json` | every interpreter and model path |
 | `%LOCALAPPDATA%\Opsis\worker.json` | the worker heartbeat |
 | `%LOCALAPPDATA%\Opsis\worker.log` | the worker's own output |
-| `<workspace>\jobs\<id>.log` | one log per job |
+| `<project>\jobs\<id>.log` | one log per job |
 | `<workspace>\takes.json` | which take each beat plays |
 | `<workspace>\edits.json` | per-beat handling and trims |
 | `<workspace>\frames\archive\` | keyframes that have been replaced |

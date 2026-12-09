@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 
 from .pipeline.director import backup
@@ -85,7 +86,7 @@ def save(folder: Path, shot_number: int, beats, *,
 
     saved = backup(shots_path)
     shot["beats"] = new_beats
-    temp = shots_path.with_suffix(".json.tmp")
+    temp = shots_path.with_name(f"{shots_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     temp.write_text(json.dumps(shots, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(temp, shots_path)
     return {"shot": shot_number, "beats": new_beats, "backup": str(saved),

@@ -120,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     archive = outdir / "archive"
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
+    if not seeds:
+        parser.error("--seeds needs at least one seed")  # before the model loads
     only = {int(x) for x in args.only.split(",")} if args.only else None
 
     import torch

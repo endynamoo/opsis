@@ -90,10 +90,10 @@ the investigation.
 
 ## Housekeeping
 
-- Branch ladder in force: `main → testing → stable`, fast-forward only, `known-good-*` tags.
-  `testing` and `stable` are level with `main`; promotion is the user's call.
-- **427 tests**, green locally on 2026-11-24 (`Ran 427 tests … OK`); CI green on
-  `windows-latest` at the last push (`7a020bb`).
+- Branch ladder in force: `main → testing → stable`, fast-forward only, `known-good-*`
+  tags. `testing` and `stable` are level with `main` until a QA candidate is cut.
+- 428 tests as of the public-launch docs pass (2026-12-07), CI on `windows-latest`
+  (4 OCR tests skip there — no language pack).
 - Model licences audited; the one undeclared source is Kijai's conversion repo, with the
   replacement path written down in [models.md](models.md).
 - Stale local branches to ignore or delete: `feat/prompt-polish` (merged into main as #14),

@@ -4,8 +4,13 @@ import re
 
 
 def ts(x):
-    h, rem = divmod(x, 3600); m, sec = divmod(rem, 60)
-    return f"{int(h):02d}:{int(m):02d}:{int(sec):02d},{int((sec % 1) * 1000):03d}"
+    """SRT time. Rounded to the millisecond on the whole value, so 1.9996 s is
+    00:00:02,000 (never ,1000) and 1.001 s is ,001 rather than a float's ,000."""
+    total = max(0, int(round(float(x) * 1000)))
+    sec, ms = divmod(total, 1000)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 def wrap_lines(text, width=42):
@@ -124,6 +129,9 @@ def write_srt(cues, path):
             for j, ch in enumerate(chunks):
                 c1 = span * sum(len(x) + 1 for x in chunks[:j + 1]) / total
                 n += 1
-                f.write(f"{n}\n{ts(a + c0)} --> {ts(a + c1 - 0.02)}\n{wrap_lines(ch)}\n\n")
+                start = a + c0
+                # The small gap keeps cues from touching, but never past the start.
+                end = max(start, a + c1 - 0.02)
+                f.write(f"{n}\n{ts(start)} --> {ts(end)}\n{wrap_lines(ch)}\n\n")
                 c0 = c1
     return n

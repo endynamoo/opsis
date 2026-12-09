@@ -4,6 +4,10 @@ Status: the failure *category* is proven, the individual killer for the 18 Nov r
 not. This page separates the two, records the one controlled experiment, and says what
 would close the gap. Written after the deaths on 17-18 Nov 2026.
 
+The logs and commands below are quoted as they were at the time, when Opsis still ran
+ComfyUI on port 8188 and paths pointed at the author's machine. Opsis has since moved to
+port 8189 (see the changelog).
+
 ## The symptom
 
 A motion job fails with:
