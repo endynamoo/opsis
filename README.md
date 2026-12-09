@@ -220,6 +220,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 61 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 62 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

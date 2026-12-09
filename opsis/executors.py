@@ -69,9 +69,39 @@ def _interpreter(cfg, key: str, what: str) -> str:
     return str(path)
 
 
-def _run_pipeline(cfg, key: str, what: str, args: list[str], log: Path) -> None:
+# A child that has produced nothing for this long is hung, not slow: the longest
+# keyframe/voice runs are a whole part. Override per job with params["timeout"].
+CHILD_TIMEOUT_SECONDS = 6 * 3600
+
+
+def _cancelled(project_dir: Path, job_id: str) -> bool:
+    try:
+        return jobs.load(project_dir, job_id).get("state") == "cancelled"
+    except (FileNotFoundError, OSError, ValueError):
+        return False
+
+
+def _run_child(cmd: list[str], project_dir: Path, job: dict, log: Path) -> None:
+    """Run a job's child process so that cancel and a hang both stop it."""
+    params = job.get("params") or {}
+    try:
+        timeout = float(params.get("timeout") or CHILD_TIMEOUT_SECONDS)
+    except (TypeError, ValueError):
+        timeout = CHILD_TIMEOUT_SECONDS
+    try:
+        proc.run(cmd, cwd=REPO, log_path=log, timeout=timeout,
+                 should_stop=lambda: _cancelled(project_dir, job["id"]))
+    except proc.Stopped as exc:
+        raise jobs.Cancelled(f"job {job['id']} was cancelled; its process was stopped") from exc
+    except proc.TimedOut as exc:
+        raise ExecutorUnavailable(
+            f"{job['kind']} ran past {timeout:.0f}s and was stopped") from exc
+
+
+def _run_pipeline(cfg, key: str, what: str, args: list[str], project_dir: Path,
+                  job: dict) -> None:
     python = _interpreter(cfg, key, what)
-    proc.run([python, "-u", "-m", *args], cwd=REPO, log_path=log)
+    _run_child([python, "-u", "-m", *args], project_dir, job, jobs.log_path(project_dir, job))
 
 
 def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
@@ -114,8 +144,7 @@ def keyframes(project_dir: Path, job: dict, cfg, *, lane=None, comfy=None) -> st
                       lane=lane or lane_service.client(cfg, log),
                       comfy=comfy or comfy_service.client(cfg, log),
                       params=params, log=log)
-    _run_pipeline(cfg, "klein_python", "keyframes", args,
-                  jobs.log_path(project_dir, job))
+    _run_pipeline(cfg, "klein_python", "keyframes", args, project_dir, job)
     route = "q4 GGUF" if "--gguf" in args else "bf16"
     return f"keyframes: {len(shots) or 'all'} shot(s), {route}"
 
@@ -139,8 +168,7 @@ def voice(project_dir: Path, job: dict, cfg, *, lane=None, comfy=None) -> str:
                       comfy=comfy or comfy_service.client(cfg, jobs.log_path(project_dir, job)),
                       params=job.get("params") or {},
                       log=jobs.log_path(project_dir, job))
-    _run_pipeline(cfg, "chatter_python", "narration", args,
-                  jobs.log_path(project_dir, job))
+    _run_pipeline(cfg, "chatter_python", "narration", args, project_dir, job)
     return f"voice: {len(shots) or 'all'} shot(s) re-timed"
 
 
@@ -265,7 +293,13 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
             graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
                                prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
         prompt_id = comfy.submit(graph)
-        produced = comfy.wait(prompt_id)
+        try:
+            produced = comfy.wait(prompt_id,
+                                  should_stop=lambda: _cancelled(project_dir, job["id"]))
+        except comfy_service.Interrupted as exc:
+            raise jobs.Cancelled(f"job {job['id']} was cancelled mid-beat") from exc
+        # A cancel that lands as the render returns must not make it the current take.
+        _abort_if_cancelled(project_dir, job["id"])
 
         index = _reserve_take(folder, shot_number, beat_number, seed, {
             "tier": "5b" if use_ti2v else "fast",
@@ -402,10 +436,10 @@ def assemble(project_dir: Path, job: dict, cfg) -> str:
     folder = _workspace(project_dir, job.get("part") or "")
     out = folder / f"{folder.name}.mp4"
     log = jobs.log_path(project_dir, job)
-    proc.run([sys.executable, "-m", "opsis.pipeline.assemble",
-              str(folder / "shots.json"), str(folder / "frames"),
-              str(folder / "audio"), str(out), str(folder / "motion")],
-             cwd=REPO, log_path=log)
+    _run_child([sys.executable, "-m", "opsis.pipeline.assemble",
+                str(folder / "shots.json"), str(folder / "frames"),
+                str(folder / "audio"), str(out), str(folder / "motion")],
+               project_dir, job, log)
     return f"assembled {out.name}"
 
 

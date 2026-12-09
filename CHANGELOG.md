@@ -32,6 +32,12 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **Cancel now stops the work, not just the queue entry.** Cancelling a keyframe, voice or
+  assemble job kills its process (and anything it started) within a second; cancelling a
+  motion job takes the render out of ComfyUI and no longer makes the finished beat the
+  current take. A child process that hangs is stopped after six hours (`params.timeout`
+  overrides it) instead of holding the worker forever, and a Comfy render that times out
+  is interrupted rather than left on the GPU.
 - **A first-person novel is no longer split at every "I know."** Short lines beginning
   with "I" and a lowercase word were taken for roman-numeral chapter headings, which cut
   the book into chapters titled by sentences and dropped those lines from the text.
