@@ -19,4 +19,11 @@ jobs:
       - name: Install ffmpeg (timeline tests probe real media)
         run: choco install ffmpeg -y --no-progress
       - name: Run the suite
-        run: python -m unittest discover -s tests -t . -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . -v 2>&1 | tee suite.log
+      - name: Name the failures in the check summary
+        if: failure()
+        shell: bash
+        run: python tools/ci_failures.py suite.log
