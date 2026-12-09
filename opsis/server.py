@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import (__version__, beats as beats_mod, config as config_mod, continuity,
+from . import (__version__, beats as beats_mod, config as config_mod, continuity, thumbs,
                engine, guard, ingest, jobs, ocr, review, segment, store, takes, worker, workspace)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -30,8 +30,35 @@ def _safe_name(name: str) -> str:
     return cleaned[:120] or "upload"
 
 
+def _part_previews(chapters: list[dict], parts: list[dict], limit: int = 120) -> dict:
+    """The opening line of each part, so a bundle can show what is inside it.
+
+    A part is a range of paragraphs ("¶105–117"); the editor needs to recognise it, and
+    eleven numerals do not do that. The first paragraph's opening words do.
+    """
+    text_by_chapter: dict[str, dict[int, str]] = {}
+    for chapter in chapters:
+        table: dict[int, str] = {}
+        for paragraph in chapter.get("paragraphs", []):
+            number = paragraph.get("n")
+            text = paragraph.get("text") or ""
+            if isinstance(number, int) and text:
+                table[number] = " ".join(text.split())
+        text_by_chapter[chapter.get("id")] = table
+    previews: dict[str, str] = {}
+    for part in parts:
+        table = text_by_chapter.get(part.get("chapter"), {})
+        opening = table.get(part.get("from"))
+        if opening:
+            # Gutenberg carries italics as _x_; the card is a page, not markup.
+            opening = opening.replace("_", "").replace("*", "")
+            previews[part.get("id")] = opening[:limit]
+    return previews
+
+
 def _project_payload(cfg, project: store.Project) -> dict:
     chapters = segment.load_chapters(project)
+    parts = project.data.get("parts", [])
     return {
         "id": project.id,
         "title": project.title,
@@ -42,7 +69,8 @@ def _project_payload(cfg, project: store.Project) -> dict:
         "look": project.data.get("look", {}),
         "prompts": project.data.get("prompts", {}),
         "chapters": project.data.get("chapters", []),
-        "parts": project.data.get("parts", []),
+        "parts": parts,
+        "previews": _part_previews(chapters, parts),
         "workspaces": project.data.get("workspaces", {}),
         "chapter_count": len(project.data.get("chapters", [])),
         "paragraph_count": sum(c.get("paragraphs", 0) for c in project.data.get("chapters", [])),
@@ -248,6 +276,47 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return workspace.read_timeline(folder, part)
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/projects/{pid}/parts/{part_id}/thumb")
+    def part_thumb(pid: str, part_id: str):
+        """A 320x180 still for a part tile. CPU only: the keyframe already on disk, or a
+        frame of the first take. Cached in the project until the source changes."""
+        project = _load(pid)
+        folder = workspace.workspace_for(project, part_id)
+        if folder is None:
+            raise HTTPException(404, "no workspace attached to this part")
+        out = project.dir / "thumbs" / f"{part_id}.jpg"
+        try:
+            made = thumbs.thumb_for(folder, out, ffmpeg=str((cfg.paths or {}).get("ffmpeg") or "ffmpeg"))
+        except Exception as exc:  # noqa: BLE001 - a missing still must not break the board
+            raise HTTPException(404, f"no still for this part: {exc}") from exc
+        if made is None:
+            raise HTTPException(404, "no still for this part")
+        return FileResponse(made, media_type="image/jpeg",
+                            headers={"Cache-Control": "max-age=60"})
+
+    @app.get("/api/projects/{pid}/progress")
+    def project_progress(pid: str):
+        """How much of each part is filmed, for the board of tiles.
+
+        Only parts with a workspace are read; anything else is reported as untouched rather
+        than guessed at.
+        """
+        project = _load(pid)
+        workspaces = project.data.get("workspaces", {})
+        parts = {part["id"]: part for part in project.data.get("parts", [])}
+        out: dict[str, dict] = {}
+        for part_id in workspaces:
+            part = parts.get(part_id)
+            folder = workspace.workspace_for(project, part_id)
+            if folder is None:
+                continue
+            try:
+                out[part_id] = workspace.part_progress(folder, part)
+            except Exception as exc:  # noqa: BLE001 - one bad workspace must not blank the board
+                out[part_id] = {"state": "error", "scenes": 0, "filmed": 0,
+                                "detail": str(exc)[:200]}
+        return {"parts": out, "attached": len(workspaces)}
 
     @app.get("/review")
     def review_view(pid: str = "", part_id: str = ""):

@@ -168,6 +168,9 @@ async function loadProjects() {
   const box = $("#projects");
   try {
     const projects = await api("/api/projects");
+    rail.films = projects;
+    renderRail();
+    if (!box) return;              // the rail is the film list on the front door
     box.innerHTML = "";
     if (!projects.length) {
       box.innerHTML = `<p class="empty">Nothing yet. Make one on the left.</p>`;
@@ -226,18 +229,136 @@ async function createProject() {
 let current = null;
 
 function show(view) {
-  ["#launcher", "#detail", "#cockpit"].forEach((sel) => { $(sel).hidden = sel !== view; });
+  ["#launcher", "#detail", "#cockpit", "#board"].forEach((sel) => { $(sel).hidden = sel !== view; });
+  const cockpitView = view === "#cockpit";
+  const boardView = view === "#board";
+  $("#c-tabs").hidden = !cockpitView;
+  $("#nowbar").hidden = !cockpitView;
+  $("#c-back").hidden = !(cockpitView || boardView);
+  if (boardView) return;                 // the board writes its own title and meta
+  if (!cockpitView) {
+    const titles = view === "#detail"
+      ? [current ? current.title : "Project", current ? projectMeta(current) : ""]
+      : ["", ""];           // the front door has its own heading
+    $("#c-title").textContent = titles[0];
+    $("#c-meta").textContent = titles[1];
+  }
+}
+
+function projectMeta(p) {
+  const parts = (p.parts || []).length;
+  return `${(p.chapters || []).length} chapters · ${p.paragraph_count || 0} paragraphs`
+    + ` · ${parts} part${parts === 1 ? "" : "s"} · ${p.part_size}/part`;
+}
+
+/* ------------------------------------------------------------------- rail */
+/* Two panels in one rail: the films you have, and the parts of the one you opened.
+   Navigation lives here so the stage never has to be a navigation screen. */
+const rail = { tab: "films", films: [], chapter: null };
+
+function renderRail() {  const host = $("#rail-body");
+  if (!host) return;
+  $("#rail-tabs").querySelectorAll("button").forEach((button) => {
+    button.classList.toggle("on", button.dataset.rail === rail.tab);
+  });
+  if (rail.tab === "films") {
+    if (!rail.films.length) {
+      host.innerHTML = `<p class="empty">No films yet. Make one.</p>`;
+      return;
+    }
+    host.innerHTML = rail.films.map((p) => {
+      const on = current && current.id === p.id ? " on" : "";
+      return `<button class="rail-row${on}" data-film="${escapeHtml(p.id)}">
+        <span class="t">${escapeHtml(p.title)}</span>
+        <span class="m">${(p.parts || []).length} part${(p.parts || []).length === 1 ? "" : "s"} · ${p.paragraph_count || 0} ¶</span>
+      </button>`;
+    }).join("");
+    host.querySelectorAll("[data-film]").forEach((row) => {
+      row.onclick = () => { location.hash = `#/b/${row.dataset.film}`; };
+    });
+    return;
+  }
+  if (!current) {
+    host.innerHTML = `<p class="empty">Open a film first.</p>`;
+    return;
+  }
+  const parts = current.parts || [];
+  const chapters = current.chapters || [];
+  if (!parts.length) {
+    host.innerHTML = `<p class="empty">This film has no parts yet.</p>`;
+    return;
+  }
+  const rows = [];
+  const previews = current.previews || {};
+  if (!rail.chapter) rail.chapter = chapters[0] ? chapters[0].id : null;
+  chapters.forEach((chapter) => {
+    const mine = parts.filter((part) => part.chapter === chapter.id);
+    if (!mine.length) return;
+    const open = rail.chapter === chapter.id;
+    const title = escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""));
+    rows.push(`<button class="rail-row chapter${open ? " open" : ""}" data-chapter="${escapeHtml(chapter.id)}">
+      <span class="t">${title}</span><span class="m">${mine.length}</span></button>`);
+    if (!open) return;
+    mine.forEach((part) => {
+      rows.push(partCard(part, previews, cockpit.partId === part.id,
+        (current.workspaces || {})[part.id]));
+    });
+  });
+  // A part whose chapter is not listed still has to be reachable.
+  parts.filter((part) => !chapters.some((chapter) => chapter.id === part.chapter))
+    .forEach((part) => {
+      rows.push(partCard(part, previews, cockpit.partId === part.id,
+        (current.workspaces || {})[part.id]));
+    });
+  host.innerHTML = rows.join("");
+  host.querySelectorAll("[data-chapter]").forEach((row) => {
+    row.onclick = () => {
+      rail.chapter = row.dataset.chapter;
+      renderRail();
+      renderChapters(current);       // the stage follows the rail, one chapter at a time
+    };
+  });
+  host.querySelectorAll(".bundle").forEach((row) => {
+    row.onclick = () => {
+      openCockpit(current.id, row.dataset.part).catch((error) => {
+        say($("#d-status") || $("#rail-status"), `Could not open that part: ${error.message}`, "bad");
+      });
+    };
+  });
+}
+
+/* A part is a stack of pages: "¶105–117" is eleven numerals and eleven numerals are not
+   recognisable, so the front page shows the paragraph you would actually read and the
+   sheets behind it say how many more there are. */
+function partCard(part, previews, on, attached) {
+  const range = part.label || part.id;
+  const label = part.from ? String(part.from) : range;   // the page you land on, not the range
+  const count = Number(part.count || 0) || 0;
+  const opening = (previews || {})[part.id]
+    || `${count} paragraph${count === 1 ? "" : "s"}`;
+  const more = count > 1 ? `+${count - 1}` : "";
+  return `<button class="bundle${on ? " on" : ""}${attached ? " attached" : ""}"
+      data-part="${escapeHtml(part.id)}" title="${escapeHtml(range)} — ${escapeHtml(opening)}">
+    <span class="sheet s1"></span><span class="sheet s2"></span>
+    <span class="face">
+      <span class="head"><b>${escapeHtml(label)}</b>${more ? `<i>${more}</i>` : ""}</span>
+      <span class="line">${escapeHtml(opening)}</span>
+    </span>
+  </button>`;
 }
 
 async function openProject(id) {
   const p = await api(`/api/projects/${id}`);
   current = p;
   show("#detail");
+  rail.tab = "parts";
+  rail.chapter = (p.parts[0] && p.parts[0].chapter) || null;
+  renderRail();
   setHash(`#/p/${id}`);
   $("#d-title").textContent = p.title;
+  // The topbar already carries chapters/paragraphs/parts; repeating them here was noise.
   $("#d-meta").textContent = [p.author,
-    `${p.chapter_count} chapters`, `${p.paragraph_count} paragraphs`,
-    p.source && p.source.kind ? `source: ${p.source.kind}` : null].filter(Boolean).join(" · ");
+    p.source && p.source.kind ? `from a ${p.source.kind}` : null].filter(Boolean).join(" · ");
   $("#d-part-size").value = p.part_size;
   $("#look-subject").value = (p.look || {}).subject || "";
   $("#look-identity").value = (p.look || {}).identity || "";
@@ -262,30 +383,58 @@ function renderChapters(p) {
     if (!byChapter.has(part.chapter)) byChapter.set(part.chapter, []);
     byChapter.get(part.chapter).push(part);
   });
-  const rows = p.chapters.map((chapter) => {
-    const parts = byChapter.get(chapter.id) || [];
-    const cells = parts.map((part) => {
-      const attached = Boolean((p.workspaces || {})[part.id]);
-      const action = attached
-        ? `<button data-open="${escapeHtml(part.id)}">open</button>`
-        : `<button data-pick="${escapeHtml(part.id)}">attach</button>`;
-      return `<div class="part">${escapeHtml(part.label)} · ${escapeHtml(part.count)}¶ ${action}</div>`;
-    }).join("");
-    return `<tr>
-      <td class="num">${escapeHtml(chapter.id)}</td>
-      <td>${escapeHtml(chapter.title || chapter.id)}</td>
-      <td class="num">${escapeHtml(chapter.paragraphs)}</td>
-      <td>${cells || "–"}</td>
-    </tr>`;
-  }).join("");
-  $("#d-chapters").innerHTML =
-    `<tr><th>id</th><th>chapter</th><th>¶</th><th>parts</th></tr>${rows}`;
+  const previews = p.previews || {};
+  const chapters = p.chapters.filter((chapter) => (byChapter.get(chapter.id) || []).length);
+  if (!rail.chapter || !chapters.some((chapter) => chapter.id === rail.chapter)) {
+    rail.chapter = chapters.length ? chapters[0].id : null;
+  }
 
+  /* One chapter at a time. All 191 bundles at once was a wall you scrolled through; six
+     titles and the chapter you are in is a shelf you read. */
+  const strip = chapters.map((chapter) => {
+    const on = chapter.id === rail.chapter ? " on" : "";
+    const title = escapeHtml(String(chapter.title || chapter.id).replace(/[_*`]/g, ""));
+    const count = (byChapter.get(chapter.id) || []).length;
+    return `<button class="chapter-tab${on}" data-chapter="${escapeHtml(chapter.id)}">
+      ${title}<i>${count}</i></button>`;
+  }).join("");
+
+  const chapter = chapters.find((entry) => entry.id === rail.chapter);
+  const parts = chapter ? byChapter.get(chapter.id) : [];
+  const cells = parts.map((part) => {
+    const attached = Boolean((p.workspaces || {})[part.id]);
+    const range = part.label || part.id;
+    const label = part.from ? String(part.from) : range;
+    const count = Number(part.count || 0) || 0;
+    const opening = previews[part.id] || `${count} paragraphs`;
+    const more = count > 1 ? `+${count - 1}` : "";
+    return `<button class="bundle${attached ? " attached" : ""}" data-part="${escapeHtml(part.id)}"
+        ${attached ? `data-open="${escapeHtml(part.id)}"` : `data-pick="${escapeHtml(part.id)}"`}
+        title="${escapeHtml(range)} — ${escapeHtml(opening)}${attached ? "" : " (attach a workspace)"}">
+      <span class="sheet s1"></span><span class="sheet s2"></span>
+      <span class="face">
+        <span class="head"><b>${escapeHtml(label)}</b>${more ? `<i>${more}</i>` : ""}</span>
+        <span class="line">${escapeHtml(opening)}</span>
+      </span>
+    </button>`;
+  }).join("");
+
+  $("#d-chapters").innerHTML = `<nav class="chapter-strip">${strip}</nav>
+    <div class="bundles">${cells || `<p class="empty">no parts</p>`}</div>`;
+
+  $("#d-chapters").querySelectorAll("[data-chapter]").forEach((button) => {
+    button.onclick = () => {
+      rail.chapter = button.dataset.chapter;
+      renderRail();
+      renderChapters(current);
+    };
+  });
   $("#d-chapters").querySelectorAll("button[data-open]").forEach((button) => {
     button.onclick = () => openCockpit(current.id, button.dataset.open);
   });
   $("#d-chapters").querySelectorAll("button[data-pick]").forEach((button) => {
     button.onclick = () => {
+      $("#d-setup").open = true;
       $("#ws-part").value = button.dataset.pick;
       $("#ws-path").focus();
       say($("#ws-status"), "Paste the workspace folder, then Attach.");
@@ -373,6 +522,11 @@ async function openCockpit(projectId, partId, tab) {
   show("#cockpit");
   setHash(`#/p/${projectId}/c/${partId}/${tab || "story"}`);
   $("#c-tabs").hidden = false;
+  if (!rail.films.length) await loadProjects();   // the rail needs the film list even on a deep link
+  const opened = (current && current.parts || []).find((part) => part.id === partId);
+  rail.tab = "parts";
+  if (opened && opened.chapter) rail.chapter = opened.chapter;
+  renderRail();
 
   $("#c-title").textContent = current.title;
   $("#c-meta").textContent = [
@@ -422,12 +576,7 @@ function showTab(name) {
     if (button) button.classList.toggle("on", on);
   });
   if (name !== "timeline") closeSheet();
-  if (name === "takes") {
-    const frame = $("#c-takes");
-    const want = `/review?pid=${encodeURIComponent(cockpit.projectId)}`
-      + `&part_id=${encodeURIComponent(cockpit.partId)}`;
-    if (!frame.src || !frame.src.endsWith(want)) frame.src = want;
-  }
+  if (name === "takes") renderTakesTab();
   setHash(`#/p/${cockpit.projectId}/c/${cockpit.partId}/${name}`);
 }
 
@@ -687,7 +836,7 @@ function renderBeatPane() {
   $("#c-pane-title").textContent =
     `Shot ${String(entry.shot.i).padStart(2, "0")} · beat ${entry.beat.k + 1}`;
   $("#c-pane-body").innerHTML = `
-    <div class="takes">${renderTakes(entry)}</div>
+    ${takesLine(entry)}
     <p class="pane-line">${escapeHtml(handlingLine(entry.beat))}</p>
     <div class="kv">camera<b>${escapeHtml(entry.shot.camera || "static")}</b></div>
     ${entry.beat.has_keyframe ? "" : `<div class="kv">keyframe<b class="warn">missing</b></div>`}
@@ -696,19 +845,36 @@ function renderBeatPane() {
     ${findings.length ? `<div class="cont-block"><div class="cont-head">Continuity</div>
       ${findings.map((finding) => findingHtml(finding)).join("")}</div>` : ""}`;
 
-  const grid = $("#c-pane-body .takes");
-  if (grid) {
-    grid.querySelectorAll(".take").forEach((cell) => {
-      cell.onclick = () => pickTake(entry, Number(cell.dataset.index));
-    });
+  const open = $("#c-pane-body .takes-open");
+  if (open) {
+    open.onclick = () => {
+      cockpit.takesShot = entry.shot.i;
+      showTab("takes");
+      const row = document.querySelector(`#k-beats .take-row[data-beat="${entry.beat.k}"]`);
+      if (row) row.scrollIntoView({ block: "start" });
+    };
   }
   wireFindingLinks($("#c-pane-body"));
+}
+
+/* Picking a take lives in the Takes tab. The sheet used to repeat the whole grid, so the
+   same decision had two homes and the smaller one was always out of date. */
+function takesLine(entry) {
+  const takes = entry.beat.takes || [];
+  if (!takes.length) {
+    return `<p class="pane-line">No takes rendered yet.</p>`;
+  }
+  const current = entry.beat.current_take || 0;
+  return `<p class="pane-line takes-line">${takes.length} take${takes.length === 1 ? "" : "s"}
+    · using take ${current}
+    <button class="mini takes-open">open takes</button></p>`;
 }
 
 /* ----------------------------------------------------------- continuity */
 function sourceLabel(fact) {
   const p = (fact && fact.provenance) || {};
-  return `${p.chapter || "?"} s${String(p.shot || 0).padStart(2, "0")} b${p.beat || 0}`;
+  // Provenance comes from a model's reply, so it is text, never markup.
+  return escapeHtml(`${p.chapter || "?"} s${String(p.shot || 0).padStart(2, "0")} b${p.beat || 0}`);
 }
 
 function findingHtml(finding, withTarget) {
@@ -717,7 +883,7 @@ function findingHtml(finding, withTarget) {
   const label = sourceLabel(fact);
   const why = fact.statement ? `<b>${escapeHtml(fact.statement)}</b>` : "";
   const cross = provenance.part === cockpit.partId
-    ? `<a href="#" data-src="${String(provenance.shot || 0).padStart(2, "0")}_${provenance.beat || 0}">${label}</a>`
+    ? `<a href="#" data-src="${escapeHtml(`${String(provenance.shot || 0).padStart(2, "0")}_${provenance.beat || 0}`)}">${label}</a>`
     : `<span class="xref">${label}</span>`;
   const target = withTarget
     ? ` data-target="${escapeHtml(finding.target || "")}" class="finding ${escapeHtml(finding.severity)} clickable"`
@@ -830,24 +996,130 @@ async function refreshContinuity() {
   if (JSON.stringify(cockpit.continuity) !== before) renderBeatPane();
 }
 
-function renderTakes(entry) {
-  const takes = entry.beat.takes || [];
-  if (!takes.length) {
-    return `<p class="empty">No takes yet. ${entry.beat.clip
-      ? "The clip above is the only file."
-      : "Nothing has been rendered for this beat."}</p>`;
+/* ------------------------------------------------------------------ takes */
+/* Every take of the selected shot, as tiles. The review screen stays available on its own
+   URL for a wall of the whole part; this tab is for deciding, so it stays on one shot. */
+function renderTakesTab() {
+  const host = $("#k-beats");
+  if (!host || !cockpit.timeline) return;
+  const shots = cockpit.timeline.shots || [];
+  if (!cockpit.takesShot || !shots.some((shot) => shot.i === cockpit.takesShot)) {
+    cockpit.takesShot = cockpit.storyShot || (shots.length ? shots[0].i : 1);
   }
-  const current = entry.beat.current_take || 0;
-  return takes.map((take) => {
-    const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
-    const secs = take.secs !== null && take.secs !== undefined ? `${Number(take.secs).toFixed(1)} s` : "";
-    const label = `take ${take.index}${take.index === current ? " · current" : ""}`;
-    return `<div class="take${take.index === current ? " on" : ""}${take.exists ? "" : " gone"}"
-        data-index="${take.index}" title="${escapeHtml(label)}">
-      <video src="${url}#t=0.3" preload="metadata" muted playsinline></video>
-      <div class="meta"><span>${escapeHtml(label)}</span><b>${secs}</b></div>
-    </div>`;
+
+  const rail = $("#k-rail");
+  if (rail) {
+    rail.innerHTML = shots.map((shot) => {
+      const count = (shot.beats || []).reduce((sum, beat) => sum + (beat.takes || []).length, 0);
+      const cls = shot.i === cockpit.takesShot ? " on" : "";
+      return `<button class="shot-chip${cls}" data-shot="${shot.i}"
+        title="${count} take${count === 1 ? "" : "s"}">${String(shot.i).padStart(2, "0")}</button>`;
+    }).join("");
+    rail.querySelectorAll(".shot-chip").forEach((chip) => {
+      chip.onclick = () => {
+        cockpit.takesShot = Number(chip.dataset.shot);
+        renderTakesTab();
+      };
+    });
+  }
+
+  const shot = shots.find((entry) => entry.i === cockpit.takesShot);
+  const beats = (shot && shot.beats) || [];
+  const total = beats.reduce((sum, beat) => sum + (beat.takes || []).length, 0);
+  const summary = $("#k-summary");
+  if (summary) {
+    summary.textContent = shot
+      ? `Shot ${String(shot.i).padStart(2, "0")} · ${beats.length} beat`
+        + `${beats.length === 1 ? "" : "s"} · ${total} take${total === 1 ? "" : "s"}`
+      : "This part has no shots yet.";
+  }
+  if (!shot) { host.innerHTML = ""; return; }
+
+  host.innerHTML = beats.map((beat) => {
+    const takes = beat.takes || [];
+    const current = beat.current_take || 0;
+    const tiles = takes.length
+      ? takes.map((take) => {
+        const url = mediaUrl(cockpit.projectId, cockpit.partId, `motion/${take.file}`);
+        const secs = take.secs !== null && take.secs !== undefined
+          ? `${Number(take.secs).toFixed(1)} s` : "—";
+        const on = take.index === current;
+        return `<figure class="take-tile${on ? " on" : ""}${take.exists ? "" : " gone"}"
+            data-beat="${beat.k}" data-index="${take.index}"
+            title="${escapeHtml(on ? "current take" : "make this the current take")}">
+          <video data-src="${url}#t=0.4" preload="none" muted playsinline
+            data-beat="${beat.k}" data-index="${take.index}"></video>
+          <figcaption><span>take ${take.index}${on ? " · current" : ""}</span><b>${secs}</b></figcaption>
+        </figure>`;
+      }).join("")
+      : `<p class="empty">No take rendered for this beat${beat.clip
+        ? " - the clip below is the only file" : ""}.</p>`;
+    return `<article class="take-row" data-beat="${beat.k}">
+      <header>
+        <b>Beat ${beat.k}</b>
+        <span class="sub">${Number(beat.wanted_secs).toFixed(1)} s wanted${
+          beat.clip ? ` · ${escapeHtml(beat.clip)}` : " · no clip yet"}</span>
+      </header>
+      <div class="take-tiles">${tiles}</div>
+    </article>`;
   }).join("");
+
+  host.querySelectorAll(".take-tile").forEach((tile) => {
+    tile.onclick = async () => {
+      const status = $("#k-status");
+      if (status) { status.textContent = "switching…"; status.className = "status"; }
+      try {
+        await switchTake(shot.i, Number(tile.dataset.beat), Number(tile.dataset.index));
+        if (status) {
+          status.textContent = `beat ${tile.dataset.beat} now uses take ${tile.dataset.index}`;
+          status.className = "status ok";
+        }
+        renderTakesTab();
+      } catch (error) {
+        if (status) {
+          status.textContent = `could not switch: ${error.message}`;
+          status.className = "status bad";
+        }
+      }
+    };
+  });
+
+  /* Fourteen <video> elements asking for bytes at once saturate the browser's connection
+     pool, and the next API call then waits behind them - a deep link to this tab once came
+     up blank because of exactly that. Load them a few at a time, and ask for no bytes at
+     all until the tile is worth drawing. */
+  loadTakeThumbs(host);
+}
+
+function loadTakeThumbs(host) {
+  const queue = [...host.querySelectorAll("video[data-src]")];
+  const take = () => {
+    const batch = queue.splice(0, 3);
+    batch.forEach((video) => {
+      video.preload = "metadata";
+      video.src = video.dataset.src;
+      delete video.dataset.src;
+    });
+    if (queue.length) setTimeout(take, 120);
+  };
+  take();
+}
+
+async function switchTake(shot, beat, index) {
+  const form = new FormData();
+  form.append("shot", shot);
+  form.append("beat", beat);
+  form.append("index", index);
+  const view = await api(
+    `/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/takes/current`,
+    { method: "POST", body: form });
+  const entry = cockpit.flat.find((item) => item.shot.i === shot && item.beat.k === beat);
+  if (entry && view) {
+    entry.beat.takes = view.takes || entry.beat.takes;
+    entry.beat.current_take = view.current_take;
+    entry.beat.clip = view.file || entry.beat.clip;
+  }
+  return view;
 }
 
 function paneError(message) {
@@ -857,26 +1129,6 @@ function paneError(message) {
   note.className = "empty bad";
   note.textContent = message;
   body.prepend(note);
-}
-
-async function pickTake(entry, index) {
-  const form = new FormData();
-  form.append("shot", entry.shot.i);
-  form.append("beat", entry.beat.k);
-  form.append("index", index);
-  try {
-    const view = await api(
-      `/api/projects/${cockpit.projectId}/parts/${cockpit.partId}/takes/current`,
-      { method: "POST", body: form });
-    entry.beat.takes = view.takes;
-    entry.beat.current_take = view.current;
-    const chosen = view.takes[view.current];
-    entry.beat.clip = chosen ? chosen.file : null;
-    entry.beat.clip_secs = chosen && chosen.secs !== null ? Number(chosen.secs) : entry.beat.clip_secs;
-    selectBeat(cockpit.selected);
-  } catch (err) {
-    paneError(`Could not switch take: ${err.message}`);
-  }
 }
 
 /* jobs: queue a region, show its state on the beats */
@@ -1070,6 +1322,17 @@ function setHash(hash) {
 
 function route() {
   const path = location.hash.replace(/^#/, "");
+  const board = path.match(/^\/b\/([^/]+)$/);
+  if (board) {
+    show("#board");
+    if (window.OpsisBoard) {
+      window.OpsisBoard.wire();
+      if (!rail.films.length) loadProjects().catch(() => {});
+      window.OpsisBoard.open(board[1])
+        .catch((error) => console.error("opsis: board failed:", error));
+    }
+    return;
+  }
   const match = path.match(/^\/p\/([^/]+)(?:\/c\/([^/]+)(?:\/([a-z]+))?)?$/);
   window.__opsis_route = path;
   if (!match) { show("#launcher"); loadProjects(); return; }
@@ -1093,15 +1356,56 @@ function route() {
 }
 
 /* ------------------------------------------------------------------ wire */
+function setRailHidden(hidden) {
+  $("#shell").classList.toggle("rail-hidden", hidden);
+  $("#rail-show").hidden = !hidden;
+  try { localStorage.setItem("opsis.rail", hidden ? "hidden" : "shown"); } catch (e) { /* private mode */ }
+}
+
+function wireRailToggle() {
+  const stored = (() => {
+    try { return localStorage.getItem("opsis.rail"); } catch (e) { return null; }
+  })();
+  setRailHidden(stored === "hidden");
+  $("#rail-toggle").onclick = () => setRailHidden(true);
+  $("#rail-show").onclick = () => setRailHidden(false);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "[" || event.ctrlKey || event.metaKey) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("input, textarea, select")) return;
+    const hidden = $("#shell").classList.contains("rail-hidden");
+    setRailHidden(!hidden);
+    event.preventDefault();
+  });
+}
+
 function wire() {
-  $("#engine-pill").onclick = openEngineSheet;
-  $("#e-scrim").onclick = closeEngineSheet;
+  wireRailToggle();
+  $("#rail-tabs").querySelectorAll("button").forEach((button) => {
+    button.onclick = () => { rail.tab = button.dataset.rail; renderRail(); };
+  });
+  $("#rail-new").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
+  const boardButton = $("#d-board");
+  if (boardButton) {
+    boardButton.onclick = () => {
+      if (!current) return;
+      rail.tab = "parts";
+      renderRail();
+      location.hash = `#/b/${current.id}`;
+    };
+  }
+  $("#engine-pill").onclick = openEngineSheet;  $("#e-scrim").onclick = closeEngineSheet;
   $("#create").onclick = createProject;
   $("#replan").onclick = replan;
   $("#attach").onclick = attachWorkspace;
   $("#look-save").onclick = saveLook;
   $("#back").onclick = () => { setHash("#/"); show("#launcher"); loadProjects(); };
   $("#c-back").onclick = () => {
+    if (!$("#board").hidden && current) {
+      setHash(`#/p/${current.id}`);
+      openProject(current.id);
+      return;
+    }
     setHash(`#/p/${cockpit.projectId || current.id}`);
     openProject(cockpit.projectId || current.id);
   };

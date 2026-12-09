@@ -98,6 +98,25 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **The front door is one thing.** Opening Opsis is now a single drop target — "Drop a book ·
+  PDF · EPUB · DOCX · a scan · text · a link" — with the name, part size, paste and link fields
+  folded away underneath and the films moved to the rail, where they already were. Nothing to
+  fill in before the first book.
+- **Reviewing takes walks the part.** Pictures has `‹ beat 2 of 59 · shot 1 ›` and arrow / J K
+  keys, so you can go through all 59 beats instead of opening one and closing it again.
+- **The rail can be put away**, with `«` in its header or `[`, and comes back with `»` in
+  the topbar; the choice is remembered. Its scrollbar is gone too: the rail still scrolls,
+  but a panel that shows a scrollbar and one that does not looked like two different controls.
+- **One chapter at a time.** 191 page bundles in one scroll was a wall; the stage now carries
+  a strip of the six chapters and shows only the chosen chapter's bundles (28 instead of 191),
+  and the rail lists chapters with counts, expanding just the open one. Both follow you: open
+  a part and its chapter is selected everywhere.
+- **The Takes tab is part of the app now.** It used to be the review page embedded in the
+  cockpit, so the window showed a second header, a second stylesheet and a second
+  scrollbar - it read as a different application. The tab now has the shot rail and one row
+  per beat with that beat's takes as tiles: the current one is ringed, clicking a tile makes
+  it current, and a tile with no duration shows a dash rather than nothing. The review
+  screen still exists on its own URL for a wall of the whole part.
 - **Documentation rewritten for a public repository.** The README is now a landing page:
   what Opsis does, the pipeline with each model's licence, measured status, install from
   source, known limits and related projects. `docs/INSTALL.md` installs from a clone with
@@ -112,7 +131,31 @@ when that copy is stale.
   listener), which killed two of our renders mid-flight with `TerminateProcess` and no
   traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
 
+### Removed
+- **The action word on a bundle.** `attach` sat on every card and said what the whole card
+  already does; the tooltip names it, an attached part is marked by an accent edge, and
+  clicking a bare bundle opens Setup with the workspace field waiting.
+- **Duplicated counts in the project header** — the topbar already carries chapters,
+  paragraphs and parts.
+
 ### Added
+- **The board carries pictures.** Each part tile leads with a 320×180 still of the frame
+  that part opens on (its first keyframe, or a frame of its first take), made on the CPU and
+  cached until the source changes. A tile also carries its take count and a progress bar
+  along the bottom of the frame. Parts with nothing filmed show ruled paper instead of a
+  broken image, so an empty part reads as a page waiting, not an error.
+- **A simple mode: the board.** Opening a film now lands on a board of part tiles — the page
+  number, how many pages sit behind it, the line you would read, and how much of it is filmed
+  (`54/59 shots`, with a coloured edge). Six chapter tiles above it carry their own progress,
+  and only twelve parts show at a time, so 191 parts never appear as a wall. Clicking a tile
+  opens **Words → Pictures → Film** for that part, with the takes you can click to swap. A
+  "fix something" door opens the full cockpit on that part, because a board is a front door,
+  not a repair shop.
+- **A part is a bundle of pages, not a range of numerals.** `¶105–117` told you nothing
+  about what was inside it; each part now draws as a stack of sheets whose front page shows
+  the paragraph you would actually read and whose `+12` says how many pages sit behind it.
+  The page number is the one you land on. Same card in the rail and in the project view,
+  which is now chapters as shelves instead of a table.
 - **Scene transport.** Above the picture: `Prev scene`, `Play`, `Stop`, `Next scene`.
   Moving to the next scene jumps to that shot's first beat and starts playing it, so
   watching the cut no longer means clicking beat by beat. Keyboard: `n` next scene,

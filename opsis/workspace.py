@@ -85,6 +85,8 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
         have = probe_seconds(clip) if clip.exists() else None
         view = takes_store.beat_view(takes_data, motion, shot["i"], k)
         current = view["takes"][view["current"]] if view["takes"] else None
+        # A clip can exist and still be unprobeable (a half-written or corrupt file); that
+        # is a bad beat, not a reason to lose the whole timeline.
         # A take can be recorded in takes.json while its file is gone (deleted, or a
         # render that never wrote it): probe_seconds() then returns None.
         current_secs = probe_seconds(motion / current["file"]) if current else None
@@ -129,6 +131,29 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
                              if b["clip"] is None),
         "stretched": sum(1 for s in timeline_shots for b in s["beats"]
                          if b["handling"]["kind"] in ("slow", "pingpong")),
+    }
+
+
+def part_progress(folder: Path, part: dict | None = None) -> dict:
+    """How much of one part is filmed, for a board of tiles.
+
+    Cheap by design: the same read as the timeline, whose probes are cached by mtime, and
+    only the parts that have a workspace are ever asked.
+    """
+    try:
+        timeline = read_timeline(folder, part)
+    except FileNotFoundError:
+        return {"state": "unreadable", "scenes": 0, "filmed": 0}
+    beats = [beat for shot in timeline["shots"] for beat in shot["beats"]]
+    filmed = sum(1 for beat in beats if beat.get("clip"))
+    takes = sum(len(beat.get("takes") or []) for beat in beats)
+    return {
+        "state": "ready" if filmed and filmed == len(beats) else ("part" if filmed else "empty"),
+        "scenes": len(beats),
+        "filmed": filmed,
+        "takes": takes,
+        "shots": len(timeline["shots"]),
+        "secs": round(timeline.get("total_secs") or 0, 1),
     }
 
 
