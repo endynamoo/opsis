@@ -34,6 +34,9 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **A busy worker no longer flickers to "offline".** The worker rewrites its
+  heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
+  the status briefly said no worker was running. The read is now retried.
 - **Two changes at once no longer undo each other.** Edits to one project (its look, a
   workspace, re-segmenting) now take turns instead of the second save overwriting the
   first, and the worker adding a take while you switch takes keeps both changes.

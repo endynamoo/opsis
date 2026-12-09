@@ -113,14 +113,24 @@ def _write_heartbeat(data_dir: Path, payload: dict) -> None:
             time.sleep(0.02 * (attempt + 1))
 
 
-def read_heartbeat(data_dir: Path) -> dict | None:
+def read_heartbeat(data_dir: Path, attempts: int = 8) -> dict | None:
+    """Read the heartbeat, or None if there is none.
+
+    The beat thread replaces the file every few seconds, and on Windows opening it
+    in the middle of that replace fails. Treating that moment as "no heartbeat"
+    made a busy worker look offline, so a failed read is retried briefly first.
+    """
     path = heartbeat_path(data_dir)
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    for attempt in range(attempts):
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            if attempt == attempts - 1:
+                return None
+            time.sleep(0.005 * (attempt + 1))
+    return None
 
 
 def alive(data_dir: Path, stale_after: float = HEARTBEAT_STALE_SECONDS) -> bool:
