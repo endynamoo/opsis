@@ -133,7 +133,31 @@ def active_for(project_dir: Path) -> list[dict]:
     return [j for j in list_for(project_dir) if j.get("state") not in FINISHED]
 
 
+def _cancel_marker(project_dir: Path, job_id: str) -> Path:
+    return _path(project_dir, job_id).with_suffix(".cancel")
+
+
+def cancel_requested(project_dir: Path, job_id: str) -> bool:
+    """True once anyone has asked to cancel this job.
+
+    The marker file is the authority: the job record can be rewritten by a worker
+    that read it a moment before the cancel landed, but nothing removes the marker.
+    """
+    try:
+        if _cancel_marker(project_dir, job_id).exists():
+            return True
+        return load(project_dir, job_id).get("state") == "cancelled"
+    except (FileNotFoundError, OSError, ValueError):
+        return False
+
+
 def cancel(project_dir: Path, job_id: str) -> dict:
+    job = load(project_dir, job_id)
+    if job["state"] in FINISHED:
+        return job
+    # Marker first, record second: a claim or a running job that misses the record
+    # still finds the marker on its next check.
+    _cancel_marker(project_dir, job_id).write_text(_now(), encoding="utf-8")
     job = load(project_dir, job_id)
     if job["state"] in FINISHED:
         return job
@@ -149,35 +173,48 @@ def finish(project_dir: Path, job: dict, state: str, detail: str = "") -> dict:
 
 
 def claim(project_dir: Path, worker_id: str) -> dict | None:
-    """Atomically take the oldest queued job for this worker."""
+    """Atomically take the oldest queued job of one project for this worker."""
     project_dir = Path(project_dir)
     for job in list_for(project_dir):
         if job.get("state") != "queued":
             continue
-        claim_path = jobs_dir(project_dir) / f"{job['id']}.claim"
-        try:
-            handle = os.open(claim_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            continue  # another worker got there first
-        except OSError:
-            continue
-        os.close(handle)
-        try:
-            claim_path.write_text(worker_id, encoding="utf-8")
-            # Read it again under the claim: a cancel that landed after the listing
-            # must win, not be overwritten with "running".
-            job = load(project_dir, job["id"])
-            if job.get("state") != "queued":
-                claim_path.unlink(missing_ok=True)
-                continue
-            job.update(state="running", started=_now(), worker=worker_id)
-            _write(project_dir, job)
-        except BaseException:
-            # A claim file with a queued job behind it blocks that job for good.
-            claim_path.unlink(missing_ok=True)
-            raise
-        return job
+        claimed = _claim_one(project_dir, job, worker_id)
+        if claimed:
+            return claimed
     return None
+
+
+def _claim_one(project_dir: Path, job: dict, worker_id: str) -> dict | None:
+    """Take this one queued job, or None if another worker or a cancel got it first."""
+    claim_path = jobs_dir(project_dir) / f"{job['id']}.claim"
+    try:
+        handle = os.open(claim_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return None  # another worker got there first
+    except OSError:
+        return None
+    os.close(handle)
+    try:
+        claim_path.write_text(worker_id, encoding="utf-8")
+        # Read it again under the claim: a cancel that landed after the listing
+        # must win, not be overwritten with "running".
+        job = load(project_dir, job["id"])
+        if job.get("state") != "queued" or cancel_requested(project_dir, job["id"]):
+            claim_path.unlink(missing_ok=True)
+            return None
+        job.update(state="running", started=_now(), worker=worker_id)
+        _write(project_dir, job)
+        # A cancel can land between that read and this write. Its marker is still
+        # there, so give the job back as cancelled instead of running it.
+        if cancel_requested(project_dir, job["id"]):
+            finish(project_dir, job, "cancelled", "cancelled before it started")
+            claim_path.unlink(missing_ok=True)
+            return None
+    except BaseException:
+        # A claim file with a queued job behind it blocks that job for good.
+        claim_path.unlink(missing_ok=True)
+        raise
+    return job
 
 
 def scan(projects_root: Path) -> list[Path]:
@@ -189,11 +226,20 @@ def scan(projects_root: Path) -> list[Path]:
 
 
 def claim_any(projects_root: Path, worker_id: str) -> tuple[Path, dict] | None:
-    """Claim the oldest queued job across every project (one GPU, one queue)."""
-    for project_dir in scan(projects_root):
-        job = claim(project_dir, worker_id)
-        if job:
-            return project_dir, job
+    """Claim the oldest queued job across every project (one GPU, one queue).
+
+    Oldest by creation time, not by project name: walking projects in name order let
+    a busy project early in the alphabet starve every project after it.
+    """
+    queued = [(job.get("created_ns") or 0, str(project_dir), job.get("seq", 0), project_dir, job)
+              for project_dir in scan(projects_root)
+              for job in list_for(project_dir)
+              if job.get("state") == "queued"]
+    queued.sort(key=lambda row: row[:3])
+    for _ns, _name, _seq, project_dir, job in queued:
+        claimed = _claim_one(project_dir, job, worker_id)
+        if claimed:
+            return project_dir, claimed
     return None
 
 

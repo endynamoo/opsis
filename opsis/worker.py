@@ -196,6 +196,10 @@ def run_once(cfg, executor, worker_id: str = "worker", log_tail: int = 400) -> d
     if current.get("state") == "cancelled":
         _append(log, "=== cancelled while running; the job record stays cancelled")
         finished = current
+    elif jobs.cancel_requested(project_dir, job["id"]):
+        # The cancel's marker landed but its record write lost to ours: still a cancel.
+        _append(log, "=== cancelled while running")
+        finished = jobs.finish(project_dir, job, "cancelled", "cancelled while running")
     else:
         _append(log, f"=== {state}: {detail}")
         finished = jobs.finish(project_dir, job, state, detail)

@@ -11,6 +11,7 @@ job fails with a reason a person can act on instead of a traceback.
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 import sys
 from pathlib import Path
@@ -75,10 +76,7 @@ CHILD_TIMEOUT_SECONDS = 6 * 3600
 
 
 def _cancelled(project_dir: Path, job_id: str) -> bool:
-    try:
-        return jobs.load(project_dir, job_id).get("state") == "cancelled"
-    except (FileNotFoundError, OSError, ValueError):
-        return False
+    return jobs.cancel_requested(project_dir, job_id)
 
 
 def _run_child(cmd: list[str], project_dir: Path, job: dict, log: Path) -> None:
@@ -124,6 +122,10 @@ def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
     for name in ("seeds", "steps", "width", "height"):
         if params.get(name) is not None:
             args += [f"--{name}", str(params[name])]
+    if params.get("seeds") is None:
+        # The script's own default is 42, which redraws the same frame every time.
+        # The seed is in the command line, so the job log records it.
+        args += ["--seeds", str(_seed({}))]
     args += ["--force"]          # a regeneration job wants a new frame, not a skip
     return args
 
@@ -248,6 +250,9 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
     shots = _shots(folder)
     by_number = {shot["i"]: shot for shot in shots}
     wanted = _wanted_seconds(folder, shots)
+    # The model's longest clip, fixed for the whole job. Each beat is sized against
+    # this, never against the beat before it, or one short beat caps all that follow.
+    motion_cap, ti2v_cap = config.frames, ti2v_config.frames
 
     made = []
     for target in job["targets"]:
@@ -269,16 +274,16 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         beat_text = _beat_text(shot, beat_number)
         prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
                                     beat_text, look.get("identity", ""))
-        seed = int(params.get("seed") or (42 + beat_number))
+        seed = _seed(params)
         if not frames_setting:
             if use_ti2v:
                 from dataclasses import replace
 
                 ti2v_config = replace(
                     ti2v_config, frames=ti2v.frames_for(wanted.get(target) or 6.0,
-                                                        cap=ti2v_config.frames))
+                                                        cap=ti2v_cap))
             else:
-                config = _with_frames(config, wanted.get(target) or 6.0)
+                config = _with_frames(config, wanted.get(target) or 6.0, motion_cap)
 
         if use_ti2v:
             missing = comfy.has_nodes(ti2v.required_nodes(ti2v_config))
@@ -335,10 +340,23 @@ def _wanted_seconds(folder: Path, shots: list[dict]) -> dict[str, float]:
     return wanted
 
 
-def _with_frames(config: a14b.MotionConfig, seconds: float) -> a14b.MotionConfig:
+def _seed(params: dict) -> int:
+    """The job's seed if it names one, else a fresh one for every render.
+
+    A fixed default made Regenerate redraw the same clip from the same keyframe and
+    prompt. The seed is recorded on the take, so any render can still be repeated.
+    """
+    value = params.get("seed")
+    if value is None or value == "":
+        return secrets.randbelow(2**31)
+    return int(value)
+
+
+def _with_frames(config: a14b.MotionConfig, seconds: float,
+                 cap: int) -> a14b.MotionConfig:
     from dataclasses import replace
 
-    return replace(config, frames=a14b.frames_for(seconds, cap=config.frames))
+    return replace(config, frames=a14b.frames_for(seconds, cap=cap))
 
 
 def _beat_text(shot: dict, k: int) -> str:
@@ -582,11 +600,7 @@ def _continuity_shots(targets: list[str]) -> set[int] | None:
 
 
 def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
-    try:
-        state = jobs.load(project_dir, job_id).get("state")
-    except (FileNotFoundError, OSError, ValueError):
-        return
-    if state == "cancelled":
+    if jobs.cancel_requested(project_dir, job_id):
         raise jobs.Cancelled(f"job {job_id} was cancelled; stopping between beats")
 
 
