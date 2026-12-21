@@ -77,6 +77,33 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][1], 0)
 
+    def test_the_last_beat_gets_its_own_share_not_two(self):
+        """30 s, three beats, pauses at 10 s and 20 s: about 10 / 10 / 10.6 s.
+
+        `plan` used to ask for one cut per beat and drop the last, so the extra
+        cut landed mid-line and the final beat took 15.6 s.
+        """
+        from unittest import mock
+
+        pauses = [(9.8, 10.2), (19.8, 20.2)]
+        shots = [self._shot(4, ["a", "b", "c"], 30.0)]
+        with mock.patch.object(segcut, "sentence_pauses", return_value=pauses):
+            rows = segcut.plan(shots, "frames", "audio", fps=24)
+        self.assertEqual([r[3] for r in rows], [240, 240, 254])
+
+    def test_a_single_beat_has_no_cut(self):
+        shots = [self._shot(3, ["a"], 7.4)]
+        rows = segcut.plan(shots, "frames", "audio", fps=24)
+        self.assertEqual([r[3] for r in rows], [192])   # (7.4 + 0.6) * 24
+
+    def test_a_missing_wav_means_no_pauses_without_running_ffmpeg(self):
+        from unittest import mock
+
+        with mock.patch.object(segcut, "run") as run:
+            self.assertEqual(segcut.sentence_pauses("no/such/shot01.wav"), [])
+            self.assertEqual(segcut.wav_duration("no/such/shot01.wav", {}), 0.0)
+        run.assert_not_called()
+
     def test_a_tiny_segment_is_still_emitted_rather_than_dropped(self):
         """A beat whose share is under two frames must not silently disappear."""
         shots = [{"i": 9, "beats": ["a", "b", "c", "d"], "dur": 0.5}]
