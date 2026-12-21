@@ -89,7 +89,7 @@ def main() -> int:
     parser.add_argument("--quant", default=None,
                         help="model quant suffix, e.g. Q3_K_M (default: the config's files)")
     parser.add_argument("--model", default=None,
-                        help="a14b (default) or ti2v5b")
+                        help="a14b (the only motion model; kept so old command lines still parse)")
     parser.add_argument("--clean", action="store_true", help="delete older probe projects first")
     args = parser.parse_args()
 

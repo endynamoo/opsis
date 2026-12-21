@@ -67,7 +67,7 @@ swapped block still crosses PCIe each step. Sizing down only pays when you also
 
 1. **4 steps, not 6** — the LoRA is distilled for 4 (2 high + 2 low). ~30% off every render, no download.
 2. **fp8 text encoder** — 10.58 GB → 6.27 GB at the encode peak. Already on disk.
-3. **Right model for the job** — Wan 2.2 **TI2V-5B** (Apache-2.0, already on disk) is roughly 2–3× cheaper per second of video. Use it where the beat is long and the motion is simple; keep A14B where hands and faces matter.
+3. **Right model for the job** — Wan 2.2 **TI2V-5B** looked 2–3× cheaper on paper; on this card it was slower and heavier, and its route has been removed (see below).
 4. **Quant down to fit** — Q3_K_M + `blocks_to_swap` 12–16, not Q4_K_M + 20. Expect a modest gain, not a doubling.
 5. **Frames/resolution last** — 97 frames at 832×480 is already the low end for this model; going lower costs visible quality.
 
@@ -117,9 +117,9 @@ Two reasons it loses here:
   ROCm build. The 5B has no 4-step distill LoRA published (LightX2V covers A14B only),
   so it needs 8–20 steps where A14B needs 4.
 
-The code path stays: `opsis/pipeline/ti2v.py` is tested and a job can still ask for
-`model: ti2v5b`. The default remains A14B Q3_K_M. Revisit if a 5B distill appears or
-the driver's kernels improve.
+The code path was removed (`opsis/pipeline/ti2v.py` and its tests); a job that asks
+for `model: ti2v5b` is refused. A14B Q3_K_M is the one motion model. If a 5B distill
+appears or the driver's kernels improve, the graph is in git history to start from.
 
 ## Sharing the card
 
@@ -151,7 +151,7 @@ One clip each, same keyframe and seed:
 | A | A14B Q4_K_M | 4 | 20 | fp8 | the free-wins baseline | not run |
 | B | A14B Q3_K_M | 4 | 20 | fp8 | does sizing down cost quality? | **ran** (49 f, 7.14 GB, 4.2 min) |
 | C | A14B Q4_K_M | 6 | 20 | fp8 | is 4 steps worse than 6? | not run |
-| D | TI2V-5B | 4 | — | fp8 | the efficiency play | needs a 5B wrapper graph |
+| D | TI2V-5B | 4 | — | fp8 | the efficiency play | dropped: rejected, route removed |
 
 Record for each: wall time, peak `max_memory` from the server log, and frames at
 t=0 / mid / end for a side-by-side look.

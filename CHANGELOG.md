@@ -140,6 +140,10 @@ when that copy is stale.
   traceback. The port is `paths.comfy_url` in `config.json` if you want it elsewhere.
 
 ### Removed
+- **The Wan 2.2 TI2V-5B motion route.** It was measured on the 16 GB card and rejected
+  (about 62 s per step against A14B's 15, and a higher memory peak), and nothing used it.
+  A job that still asks for `model: ti2v5b` now fails with a clear message instead of
+  rendering; A14B is the one motion model.
 - **The action word on a bundle.** `attach` sat on every card and said what the whole card
   already does; the tooltip names it, an attached part is marked by an accent edge, and
   clicking a bare bundle opens Setup with the workspace field waiting.

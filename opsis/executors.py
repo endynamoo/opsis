@@ -18,7 +18,7 @@ from pathlib import Path
 from . import comfy as comfy_service
 from . import (continuity as continuity_mod, hotswap, jobs, lane as lane_service, proc,
                store, takes, workspace)
-from .pipeline import a14b, director as director_mod, ti2v
+from .pipeline import a14b, director as director_mod
 from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
@@ -202,7 +202,11 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
 
     frames_setting = setting("frames", 0)
     model_kind = str(params.get("model") or defaults.get("model") or "a14b").lower()
-    use_ti2v = model_kind in ("ti2v", "ti2v5b", "5b", "ti2v-5b")
+    if model_kind != "a14b":
+        # TI2V-5B was measured and rejected on the target card (docs/models.md), and
+        # its route was removed. Refuse rather than quietly render a different model.
+        raise ExecutorUnavailable(
+            f"motion model {model_kind!r} is not supported; only a14b renders motion")
 
     config = a14b.MotionConfig(
         frames=frames_setting or 97,
@@ -213,23 +217,12 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         use_lora=bool(params.get("use_lora", True)),
     )
     quant = params.get("quant") or defaults.get("quant")
-    if quant and not use_ti2v:
+    if quant:
         from dataclasses import replace
 
         high, low = a14b.models_for(str(quant))
         config = replace(config, high_model=high, low_model=low)
 
-    ti2v_config = ti2v.Ti2vConfig(
-        frames=frames_setting or 97,
-        steps=setting("steps", 20),
-        width=setting("width", 832),
-        height=setting("height", 480),
-        cfg=float(params.get("cfg") or 5.0),
-    )
-    if params.get("unet"):
-        from dataclasses import replace
-
-        ti2v_config = replace(ti2v_config, unet=str(params["unet"]))
     if params.get("high_model"):
         from dataclasses import replace
 
@@ -250,7 +243,7 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
     wanted = _wanted_seconds(folder, shots)
     # The model's longest clip, fixed for the whole job. Each beat is sized against
     # this, never against the beat before it, or one short beat caps all that follow.
-    motion_cap, ti2v_cap = config.frames, ti2v_config.frames
+    motion_cap = config.frames
 
     made = []
     for target in job["targets"]:
@@ -274,27 +267,10 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
                                     beat_text, look.get("identity", ""))
         seed = int(params.get("seed") or (42 + beat_number))
         if not frames_setting:
-            if use_ti2v:
-                from dataclasses import replace
+            config = _with_frames(config, wanted.get(target) or 6.0, motion_cap)
 
-                ti2v_config = replace(
-                    ti2v_config, frames=ti2v.frames_for(wanted.get(target) or 6.0,
-                                                        cap=ti2v_cap))
-            else:
-                config = _with_frames(config, wanted.get(target) or 6.0, motion_cap)
-
-        if use_ti2v:
-            missing = comfy.has_nodes(ti2v.required_nodes(ti2v_config))
-            if missing:
-                raise ExecutorUnavailable(
-                    "Comfy is missing node classes this graph needs: "
-                    + ", ".join(missing))
-            graph = ti2v.build(ti2v_config, image=image_name, prompt=prompt,
-                               seed=seed,
-                               prefix=f"opsis5b_{folder.name}_s{shot_number:02d}_b{beat_number}")
-        else:
-            graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
-                               prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
+        graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
+                           prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
         prompt_id = comfy.submit(graph)
         try:
             produced = comfy.wait(prompt_id,
@@ -305,10 +281,10 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         _abort_if_cancelled(project_dir, job["id"])
 
         index = _reserve_take(folder, shot_number, beat_number, seed, {
-            "tier": "5b" if use_ti2v else "fast",
-            "frames": ti2v_config.frames if use_ti2v else config.frames,
-            "steps": ti2v_config.steps if use_ti2v else config.steps,
-            "swap": 0 if use_ti2v else config.blocks_to_swap,
+            "tier": "fast",
+            "frames": config.frames,
+            "steps": config.steps,
+            "swap": config.blocks_to_swap,
         })
         name = f"m{shot_number:02d}_{beat_number}_t{index}.mp4"
         target_path = folder / "motion" / name

@@ -153,7 +153,7 @@ missing. Full steps: [docs/INSTALL.md](docs/INSTALL.md).
 ```
 app.py                 desktop window (pywebview): starts the server, opens the UI
 opsis/                 the app: config, ingest, segment, store, takes, jobs, worker, comfy
-opsis/pipeline/        render code: director, keyframes, a14b, ti2v, narration,
+opsis/pipeline/        render code: director, keyframes, a14b, narration,
                        segment, segcut, subs, assemble
 web/                   the UI (plain HTML/CSS/JS, served by FastAPI)
 tests/                 stdlib unittest; no GPU, no ComfyUI, no models
@@ -220,6 +220,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 77 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 78 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->

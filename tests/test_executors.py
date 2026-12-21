@@ -331,6 +331,16 @@ class MotionExecutorTest(unittest.TestCase):
         self.assertEqual(frames, [a14b.frames_for(3.0), a14b.frames_for(6.0)])
         self.assertEqual(frames, [49, 97])
 
+    def test_a_removed_motion_model_is_refused_before_anything_renders(self):
+        """TI2V-5B is gone; a job naming it must fail, not quietly render A14B."""
+        fake = FakeComfy(self.root / "produced.mp4")
+        job = jobs.create(self.project_dir, "motion", ["01_0"], part_id="ch01-p1",
+                          params={"model": "ti2v5b"})
+        with self.assertRaisesRegex(executors.ExecutorUnavailable, "ti2v5b"):
+            executors.motion(self.project_dir, job, self.cfg, client=fake,
+                             transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        self.assertEqual(fake.submitted, [])
+
     def test_a_quant_swaps_both_model_files(self):
         produced = self.root / "produced.mp4"
         produced.write_bytes(b"x")
