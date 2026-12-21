@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opsis — simple mode A: the board</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#141821; --panel2:#1a1f29; --line:#232a36; --line2:#2e3746;
+    --ink:#e9ecf2; --dim:#8f97a5; --dim2:#6b7482;
+    --acc:#8fb7ff; --ok:#7fe0a8; --warn:#ffb86b; --bad:#ff8a8a;
+    --r:9px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{margin:0;overflow:hidden;background:var(--bg);color:var(--ink);
+    font:12.5px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit}
+  h1,p{margin:0}
+
+  /* ---------------------------------------------------------------- screens */
+  .screen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg)}
+  .screen.on{display:flex;animation:stepin .16s cubic-bezier(.22,.8,.3,1)}
+  @keyframes stepin{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+  /* ---------------------------------------------------------------- chrome */
+  .hd{flex:0 0 60px;display:flex;align-items:center;gap:12px;padding:0 22px;
+    border-bottom:1px solid var(--line);background:#111620;min-width:0}
+  .who{flex:1 1 auto;min-width:0;display:grid;gap:1px}
+  .hd h1{font-size:14.5px;font-weight:650;letter-spacing:.005em;line-height:1.3;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hd .who p{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .back{flex:0 0 auto;width:29px;height:29px;display:grid;place-items:center;padding:0 0 3px;
+    background:none;border:1px solid transparent;border-radius:7px;color:var(--dim);
+    font-size:21px;line-height:1;cursor:pointer}
+  .back:hover{color:var(--ink);border-color:var(--line);background:#141a23}
+  .back:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+
+  .stat{flex:0 0 auto;display:flex;align-items:baseline;gap:7px;font-size:11.5px;
+    color:var(--dim);font-variant-numeric:tabular-nums}
+  .stat b{color:var(--ink);font-weight:600;font-size:12.5px}
+  .stat .d{width:5px;height:5px;border-radius:50%;background:var(--ok);
+    align-self:center}
+
+  .primary{flex:0 0 auto;display:inline-flex;align-items:center;gap:9px;height:34px;
+    padding:0 13px 0 15px;background:var(--acc);border:1px solid var(--acc);
+    border-radius:8px;color:#0b1220;font-size:12.5px;font-weight:600;
+    letter-spacing:.005em;white-space:nowrap;cursor:pointer;
+    transition:background .12s,border-color .12s}
+  .primary:hover{background:#a6c7ff;border-color:#a6c7ff}
+  .primary:active{transform:translateY(1px)}
+  .primary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .primary .kbd{border:1px solid #0b122038;background:#0b122012;border-radius:4px;
+    padding:0 4px;font-size:10px;font-weight:600;line-height:15px;color:#0b1220aa}
+
+  /* ----------------------------------------------------------------- drop */
+  .drop{padding:22px}
+  .dz{position:relative;flex:1;width:100%;padding:0;display:flex;align-items:center;
+    justify-content:center;border:1px dashed #2f3948;border-radius:16px;cursor:pointer;
+    background:radial-gradient(720px 430px at 50% 44%,#151b25 0%,#0f1115 74%);
+    transition:border-color .15s,background .15s;text-align:center}
+  .dz:hover,.dz.hot{border-color:#45536b;
+    background:radial-gradient(720px 430px at 50% 44%,#17202c 0%,#10141a 74%)}
+  .dz:focus-visible{outline:2px solid var(--acc);outline-offset:-4px}
+  .dz .brand{position:absolute;left:24px;top:20px;font-size:11.5px;font-weight:600;
+    color:var(--dim2);letter-spacing:.02em}
+  .dz .brand .mk{color:var(--acc);margin-right:6px;font-weight:500}
+
+  .dz-in{display:grid;justify-items:center;max-width:560px}
+  .dz-in .ic{color:var(--acc);opacity:.7;margin-bottom:24px}
+  .dz-h{font-size:34px;font-weight:600;letter-spacing:-.015em;line-height:1.1}
+  .dz-s{margin-top:12px;font-size:12.5px;color:var(--dim);letter-spacing:.01em}
+  .dz-c{margin-top:20px;font-size:11.5px;color:var(--dim2)}
+
+  .rd{display:none;justify-items:center;max-width:420px;width:60vw}
+  .dz.reading .rd{display:grid}
+  .rd-t{font-size:26px;font-weight:600;letter-spacing:-.01em}
+  .rd-s{margin-top:6px;font-size:11.5px;color:var(--dim)}
+  .track{display:block;width:100%;height:2px;margin:26px 0 12px;border-radius:2px;
+    background:var(--line);overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--acc)}
+  .dz.reading .track i{animation:grow 1.55s linear forwards}
+  @keyframes grow{from{width:0}to{width:100%}}
+  .rd-c{font-size:11px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .dz.reading .dz-in{display:none}
+
+  /* ----------------------------------------------------------------- board */
+  .bd{flex:1;min-height:0;overflow:auto;padding:14px 22px 18px;
+    display:flex;flex-direction:column}
+  .chap{flex:0 0 auto;display:flex;align-items:baseline;gap:10px;padding:1px 2px 10px}
+  .chap .n{font-size:12.5px;font-weight:650;letter-spacing:.005em}
+  .chap .k{margin-left:auto;font-size:10.5px;color:var(--dim2);
+    font-variant-numeric:tabular-nums}
+
+  .grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);
+    grid-auto-rows:minmax(150px,1fr);gap:12px}
+
+  .tile{position:relative;display:flex;flex-direction:column;padding:13px 15px 11px 17px;
+    text-align:left;overflow:hidden;cursor:pointer;
+    border:1px solid var(--line);border-radius:var(--r);
+    background:linear-gradient(180deg,#161b24 0%,#12161d 100%);
+    transition:border-color .13s,transform .13s,box-shadow .13s}
+  .tile:hover{border-color:var(--line2);transform:translateY(-1px);
+    box-shadow:0 8px 20px -12px #000}
+  .tile:active{transform:none}
+  .tile:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .tile::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    background:linear-gradient(158deg,rgba(255,255,255,.035),rgba(255,255,255,0) 40%)}
+
+  .tile .edge{position:absolute;left:0;top:0;bottom:0;width:3px;background:#2c3442;
+    border-radius:9px 0 0 9px}
+  .tile.ready .edge{background:var(--ok)}
+  .tile.rendering .edge{background:var(--warn);animation:breathe 1.9s ease-in-out infinite}
+  .tile.none .edge{background:#2c3442}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
+
+  .tile .num{display:flex;align-items:baseline;gap:6px;font-size:30px;font-weight:600;
+    line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .tile .num i{font-style:normal;font-size:10.5px;font-weight:500;letter-spacing:.02em;
+    color:var(--dim2)}
+  .tile .ex{flex:1;margin-top:11px;font-size:12px;line-height:1.42;color:var(--dim);
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .tile .mt{margin-top:9px;padding-top:8px;border-top:1px solid #1d232e;
+    font-size:10.5px;letter-spacing:.015em;color:var(--dim2);
+    font-variant-numeric:tabular-nums}
+  .tile.ready .mt{color:#74b795}
+  .tile.rendering .mt{color:#d7a469}
+
+  /* ----------------------------------------------------------------- words */
+  .beats{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:92px;
+    align-content:start;gap:9px}
+  .beat{display:flex;flex-direction:column;gap:6px;min-height:0;padding:10px 12px;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+  .beat .bn{font:10px/1 ui-monospace,Consolas,monospace;color:var(--dim2);
+    letter-spacing:.05em}
+  .beat p{font-size:12px;line-height:1.4;color:#cdd4df;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+  /* -------------------------------------------------------------- pictures */
+  .takes{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;
+    grid-template-rows:1fr 1fr;gap:12px}
+  .take{position:relative;overflow:hidden;border:1px solid var(--line);
+    border-radius:var(--r);background:#0b0e13;padding:0;text-align:left;
+    cursor:pointer;transition:border-color .13s}
+  .take:hover{border-color:var(--line2)}
+  .take:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+  .take.cur{outline:2px solid var(--acc);outline-offset:-2px}
+  .take .st{position:absolute;inset:0}
+  .take .st.s1{background:
+    radial-gradient(13% 25% at 31% 34%,#f2b878 0%,#a4632f 38%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 62%,#030508 62% 65%,#090c10 65% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 57%,#05080c 57% 58.6%,rgba(0,0,0,0) 58.6%),
+    radial-gradient(52% 56% at 42% 36%,#2a1d13 0%,rgba(0,0,0,0) 78%),
+    linear-gradient(104deg,#1b1611 0%,#0a0c10 54%,#121821 100%)}
+  .take .st.s2{background:
+    radial-gradient(16% 40% at 14% 40%,#cfe2f7 0%,#6d8dad 40%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 68%,#04060a 68% 71%,#090c11 71% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 30%,#070b10 30% 31.5%,rgba(0,0,0,0) 31.5%),
+    radial-gradient(48% 52% at 26% 42%,#1c2b3a 0%,rgba(0,0,0,0) 80%),
+    linear-gradient(118deg,#0a0d12 0%,#101721 58%,#0b0f15 100%)}
+  .take .gr{position:absolute;inset:0;opacity:.42;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.045) 0 1px,
+      rgba(0,0,0,0) 1px 3px)}
+  .take .vg{position:absolute;inset:0;
+    background:radial-gradient(120% 100% at 50% 44%,rgba(0,0,0,0) 42%,rgba(0,0,0,.6) 100%)}
+  .take .lab{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:baseline;
+    gap:10px;padding:26px 13px 10px;
+    background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.82) 68%);
+    font-size:11px;color:var(--dim)}
+  .take .lab b{font-weight:600;color:var(--ink)}
+  .take .lab i{font-style:normal;margin-left:auto}
+  .take.cur .lab i{color:var(--acc)}
+
+  .take.empty{background:repeating-linear-gradient(45deg,#141a22 0 7px,#10151b 7px 14px)}
+  .take.empty .mid{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:11px;color:var(--dim2)}
+  .take.rendering{background:repeating-linear-gradient(45deg,#1b1711 0 7px,#15120e 7px 14px);
+    border-color:#3c3123}
+  .take.rendering .mid{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:11px;color:#c9995f}
+  .take .mid{display:none}
+  .take.empty .mid,.take.rendering .mid{display:grid}
+  .take.rendering .lab i{color:var(--warn)}
+
+  /* ------------------------------------------------------------------ film */
+  .film{gap:12px}
+  .stagebox{flex:1;min-height:0;display:flex;justify-content:center}
+  .frame{position:relative;height:100%;aspect-ratio:16/9;max-width:100%;overflow:hidden;
+    border:1px solid var(--line);border-radius:12px;background:#07090c}
+  .frame .st{position:absolute;inset:0;background:
+    radial-gradient(26% 8% at 32% 78%,rgba(210,150,90,.10) 0%,rgba(0,0,0,0) 100%),
+    radial-gradient(12% 22% at 30% 40%,#e8ac6b 0%,#965a2a 36%,rgba(0,0,0,0) 100%),
+    radial-gradient(18% 26% at 76% 38%,#31465e 0%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 70%,#03050a 70% 72%,#0a0d11 72% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 66%,#06090d 66% 67.2%,rgba(0,0,0,0) 67.2%),
+    radial-gradient(45% 55% at 40% 40%,#241a12 0%,rgba(0,0,0,0) 82%),
+    linear-gradient(100deg,#171310 0%,#0a0c10 55%,#111823 100%)}
+  .frame .gr{position:absolute;inset:0;opacity:.35;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.04) 0 1px,
+      rgba(0,0,0,0) 1px 3px)}
+  .frame .vg{position:absolute;inset:0;
+    background:radial-gradient(125% 105% at 50% 46%,rgba(0,0,0,0) 40%,rgba(0,0,0,.66) 100%)}
+
+  .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:74px;height:74px;border:0;border-radius:50%;padding:0;
+    display:grid;place-items:center;background:var(--acc);color:#0a0f18;
+    font-size:25px;line-height:1;cursor:pointer;
+    box-shadow:0 12px 34px -10px rgba(0,0,0,.8);
+    transition:transform .12s,background .12s}
+  .play:hover{background:#a8c8ff;transform:translate(-50%,-50%) scale(1.03)}
+  .play:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .play .play-ico{translate:2px 0}
+  .play .pause-ico{translate:0}
+
+  .tc{position:absolute;right:12px;bottom:12px;padding:3px 7px;border-radius:5px;
+    background:#000000b0;font:11px/1.2 ui-monospace,Consolas,monospace;color:#cfd7e3}
+  .frame .bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:#ffffff14}
+  .frame .bar i{display:block;height:100%;width:0;background:var(--acc)}
+
+  .fm{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 2px;
+    font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .fm b{color:var(--ink);font-weight:600}
+  .fm .sep{color:var(--dim2)}
+  .fm .w{margin-left:auto;display:flex;align-items:center;gap:6px;color:#c9a06a}
+  .fm .w .d{width:5px;height:5px;border-radius:50%;background:var(--warn)}
+</style>
+</head>
+<body>
+<main id="app">
+
+  <!-- ============================================================ 1 · drop -->
+  <section class="screen drop on" id="s-drop">
+    <button class="dz" id="dz" type="button" aria-label="Drop a book, or click to choose a file">
+      <span class="brand"><span class="mk">ὄ</span>Opsis</span>
+
+      <span class="dz-in">
+        <span class="ic">
+          <svg width="48" height="38" viewBox="0 0 48 38" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="46" height="36" rx="5" stroke="currentColor" stroke-width="1.3"/>
+            <path d="M12 1v36M36 1v36" stroke="currentColor" stroke-width="1.3" opacity=".45"/>
+            <path d="M5 9h4M5 19h4M5 29h4M39 9h4M39 19h4M39 29h4"
+              stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".6"/>
+          </svg>
+        </span>
+        <span class="dz-h">Drop a book</span>
+        <span class="dz-s">PDF · EPUB · DOCX · scans · text · a link</span>
+        <span class="dz-c">or click to choose</span>
+      </span>
+
+      <span class="rd" aria-live="polite">
+        <span class="rd-t">Faraday Researches</span>
+        <span class="rd-s">Michael Faraday · 412 pages</span>
+        <span class="track"><i></i></span>
+        <span class="rd-c" id="dz-count">reading page 12 of 412</span>
+      </span>
+    </button>
+  </section>
+
+  <!-- =========================================================== 2 · board -->
+  <section class="screen board" id="s-board">
+    <header class="hd">
+      <button class="back" type="button" data-to="drop" title="Close the book (Esc)">‹</button>
+      <div class="who">
+        <h1>Faraday Researches</h1>
+        <p>Michael Faraday</p>
+      </div>
+      <p class="stat"><span class="d"></span><b>111</b> of 191 parts filmed</p>
+    </header>
+
+    <div class="bd">
+      <div class="chap">
+        <span class="n">V. Animal Electricity.</span>
+        <span class="k">154 parts</span>
+      </div>
+
+      <div class="grid">
+        <button class="tile ready" type="button" data-open="60"
+          title="Part 60 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">60<i>+12</i></span>
+          <span class="ex">Whilst the wire is subject to either volta-electric or magneto-electric induction…</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+
+        <button class="tile rendering" type="button" data-open="61"
+          title="Part 61 — 13 paragraphs, 14 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">61<i>+12</i></span>
+          <span class="ex">The frog's leg, hung from a copper hook, twitches at the moment of contact.</span>
+          <span class="mt">14/22 shots</span>
+        </button>
+
+        <button class="tile ready" type="button" data-open="62"
+          title="Part 62 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">62<i>+12</i></span>
+          <span class="ex">A coil of silk-covered wire is wound round a cylinder of soft iron.</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+
+        <button class="tile rendering" type="button" data-open="63"
+          title="Part 63 — 13 paragraphs, 6 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">63<i>+12</i></span>
+          <span class="ex">He lays the two metals on the tongue and waits for the taste of electricity.</span>
+          <span class="mt">6/22 shots</span>
+        </button>
+
+        <button class="tile none" type="button" data-open="64"
+          title="Part 64 — 13 paragraphs, not started">
+          <span class="edge"></span>
+          <span class="num">64<i>+12</i></span>
+          <span class="ex">The condenser is charged, discharged, and charged again in the dark.</span>
+          <span class="mt">0/22 shots</span>
+        </button>
+
+        <button class="tile ready" type="button" data-open="65"
+          title="Part 65 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">65<i>+12</i></span>
+          <span class="ex">A magnet is carried quickly toward the closed circuit, and the needle leaps.</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+
+        <button class="tile none" type="button" data-open="66"
+          title="Part 66 — 13 paragraphs, not started">
+          <span class="edge"></span>
+          <span class="num">66<i>+12</i></span>
+          <span class="ex">The apparatus stands in the lecture theatre, its wires laid across the bench.</span>
+          <span class="mt">0/22 shots</span>
+        </button>
+
+        <button class="tile ready" type="button" data-open="67"
+          title="Part 67 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">67<i>+12</i></span>
+          <span class="ex">Between the two plates the fish gives no spark, and yet the leaves diverge.</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+
+        <button class="tile none" type="button" data-open="68"
+          title="Part 68 — 13 paragraphs, not started">
+          <span class="edge"></span>
+          <span class="num">68<i>+12</i></span>
+          <span class="ex">Rain falls on the copper roof and the galvanometer betrays a current.</span>
+          <span class="mt">0/22 shots</span>
+        </button>
+
+        <button class="tile ready" type="button" data-open="69"
+          title="Part 69 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">69<i>+12</i></span>
+          <span class="ex">He notes the direction of the deflection, reverses the poles, and notes it again.</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+
+        <button class="tile none" type="button" data-open="70"
+          title="Part 70 — 13 paragraphs, not started">
+          <span class="edge"></span>
+          <span class="num">70<i>+12</i></span>
+          <span class="ex">The helix is lifted from the magnet, and the shock passes through his arms.</span>
+          <span class="mt">0/22 shots</span>
+        </button>
+
+        <button class="tile ready" type="button" data-open="71"
+          title="Part 71 — 13 paragraphs, 22 of 22 shots have a take">
+          <span class="edge"></span>
+          <span class="num">71<i>+12</i></span>
+          <span class="ex">In the last column he writes the numbers of the day's experiments.</span>
+          <span class="mt">22/22 shots</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================== 3 · words -->
+  <section class="screen" id="s-words">
+    <header class="hd">
+      <button class="back" type="button" data-to="board" title="Back to the board (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">60</span> · Words</h1>
+        <p>59 beats · 22 shots</p>
+      </div>
+      <button class="primary" type="button" id="w-next">Pictures <span class="kbd">↵</span></button>
+    </header>
+
+    <div class="bd">
+      <div class="beats">
+        <div class="beat"><span class="bn">b1</span><p>A copper wire is bent into a loop and laid across the bench.</p></div>
+        <div class="beat"><span class="bn">b2</span><p>Faraday holds its ends near the poles of the magnet.</p></div>
+        <div class="beat"><span class="bn">b3</span><p>Nothing moves. The needle stays where it was.</p></div>
+        <div class="beat"><span class="bn">b4</span><p>He presses the wire into the mercury cup, completing the circuit.</p></div>
+        <div class="beat"><span class="bn">b5</span><p>The galvanometer needle jerks once, then settles.</p></div>
+        <div class="beat"><span class="bn">b6</span><p>He repeats the motion, slower this time.</p></div>
+        <div class="beat"><span class="bn">b7</span><p>The deflection comes again, in the opposite direction.</p></div>
+        <div class="beat"><span class="bn">b8</span><p>The wire is held still, and the needle is still.</p></div>
+        <div class="beat"><span class="bn">b9</span><p>Motion, not contact, is what the instrument answers.</p></div>
+        <div class="beat"><span class="bn">b10</span><p>He writes the observation down before the day's light goes.</p></div>
+        <div class="beat"><span class="bn">b11</span><p>A second wire is laid across the first, at right angles.</p></div>
+        <div class="beat"><span class="bn">b12</span><p>The room is quiet except for the scratch of the pen.</p></div>
+        <div class="beat"><span class="bn">b13</span><p>A brass rod is lowered until it almost touches the wire.</p></div>
+        <div class="beat"><span class="bn">b14</span><p>The needle trembles, but does not commit itself.</p></div>
+        <div class="beat"><span class="bn">b15</span><p>He tries the other pole; the result is the same, reversed.</p></div>
+        <div class="beat"><span class="bn">b16</span><p>The magnet is held still above the closed circuit.</p></div>
+        <div class="beat"><span class="bn">b17</span><p>Nothing. Motion alone is what the metal answers.</p></div>
+        <div class="beat"><span class="bn">b18</span><p>He sketches the arrangement in the margin of the page.</p></div>
+        <div class="beat"><span class="bn">b19</span><p>The lamp is trimmed, and the room brightens for a moment.</p></div>
+        <div class="beat"><span class="bn">b20</span><p>Outside, the street is quiet; it is past midnight.</p></div>
+        <div class="beat"><span class="bn">b21</span><p>At dawn he returns with a fresh pair of hands.</p></div>
+        <div class="beat"><span class="bn">b22</span><p>The assistant holds the frog's leg by its long nerve.</p></div>
+        <div class="beat"><span class="bn">b23</span><p>A copper hook touches the iron rail, and the leg kicks.</p></div>
+        <div class="beat"><span class="bn">b24</span><p>Once, twice, three times, with each touch.</p></div>
+        <div class="beat"><span class="bn">b25</span><p>The leg is laid on a plate of glass and does not move.</p></div>
+        <div class="beat"><span class="bn">b26</span><p>He wraps the nerve in tinfoil and tries again.</p></div>
+        <div class="beat"><span class="bn">b27</span><p>The kick returns, weaker, then stops.</p></div>
+        <div class="beat"><span class="bn">b28</span><p>The electricity, he writes, comes from the animal, not the metal.</p></div>
+        <div class="beat"><span class="bn">b29</span><p>A second frog is prepared on a clean tile.</p></div>
+        <div class="beat"><span class="bn">b30</span><p>The hook is silver this time, the rail zinc.</p></div>
+        <div class="beat"><span class="bn">b31</span><p>The result is stronger with the two metals.</p></div>
+        <div class="beat"><span class="bn">b32</span><p>He sets the pair aside and takes up the coil.</p></div>
+        <div class="beat"><span class="bn">b33</span><p>A long wire is wound round a wooden drum.</p></div>
+        <div class="beat"><span class="bn">b34</span><p>Its ends are joined through the galvanometer.</p></div>
+        <div class="beat"><span class="bn">b35</span><p>A bar magnet lies on the table, waiting.</p></div>
+        <div class="beat"><span class="bn">b36</span><p>He thrusts the magnet into the coil.</p></div>
+        <div class="beat"><span class="bn">b37</span><p>The needle swings hard and falls back.</p></div>
+        <div class="beat"><span class="bn">b38</span><p>He draws the magnet out; the needle swings the other way.</p></div>
+        <div class="beat"><span class="bn">b39</span><p>In, out, in, out, and the needle follows each stroke.</p></div>
+        <div class="beat"><span class="bn">b40</span><p>The motion is made slower, and the swing is smaller.</p></div>
+        <div class="beat"><span class="bn">b41</span><p>The motion is made quicker, and the swing is wider.</p></div>
+        <div class="beat"><span class="bn">b42</span><p>He holds the magnet inside the coil and waits.</p></div>
+        <div class="beat"><span class="bn">b43</span><p>The needle creeps to rest and stays there.</p></div>
+        <div class="beat"><span class="bn">b44</span><p>Induction has no current of its own, only the change.</p></div>
+        <div class="beat"><span class="bn">b45</span><p>He writes the sentence twice, to be sure of it.</p></div>
+        <div class="beat"><span class="bn">b46</span><p>The torpedo fish is brought up from the tank.</p></div>
+        <div class="beat"><span class="bn">b47</span><p>It lies in a shallow dish of sea water.</p></div>
+        <div class="beat"><span class="bn">b48</span><p>Two copper plates are pressed to its back and belly.</p></div>
+        <div class="beat"><span class="bn">b49</span><p>The galvanometer is connected; nothing at first.</p></div>
+        <div class="beat"><span class="bn">b50</span><p>Then the fish shivers, and the needle moves.</p></div>
+        <div class="beat"><span class="bn">b51</span><p>He repeats the touch at the head, and the needle moves again.</p></div>
+        <div class="beat"><span class="bn">b52</span><p>The fish is returned to the tank, unharmed.</p></div>
+        <div class="beat"><span class="bn">b53</span><p>The eel is longer than the bench and must be held by two men.</p></div>
+        <div class="beat"><span class="bn">b54</span><p>Its shock passes through the wire and the needle leaps.</p></div>
+        <div class="beat"><span class="bn">b55</span><p>The men let go, laughing, and shake their hands.</p></div>
+        <div class="beat"><span class="bn">b56</span><p>He records the direction of every deflection.</p></div>
+        <div class="beat"><span class="bn">b57</span><p>The hour is late; the candles have burned low.</p></div>
+        <div class="beat"><span class="bn">b58</span><p>He closes the notebook and sits for a moment.</p></div>
+        <div class="beat"><span class="bn">b59</span><p>Tomorrow, he writes, the current will be made to move.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================== 4 · pictures -->
+  <section class="screen" id="s-pictures">
+    <header class="hd">
+      <button class="back" type="button" data-to="words" title="Back to the words (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">60</span> · Pictures</h1>
+        <p>Shot 4 of 22 · b4 — he presses the wire into the mercury cup.</p>
+      </div>
+      <button class="primary" type="button" id="p-next">Render 2 takes · about 12 minutes <span class="kbd">↵</span></button>
+    </header>
+
+    <div class="bd">
+      <div class="takes">
+        <button class="take cur" type="button" data-take="1">
+          <span class="st s1"></span><span class="gr"></span><span class="vg"></span>
+          <span class="lab"><b>Take 1</b><i>in the film</i></span>
+        </button>
+
+        <button class="take" type="button" data-take="2">
+          <span class="st s2"></span><span class="gr"></span><span class="vg"></span>
+          <span class="lab"><b>Take 2</b><i>alternate</i></span>
+        </button>
+
+        <div class="take empty" data-take="3">
+          <span class="mid">not rendered</span>
+          <span class="lab"><b>Take 3</b><i>—</i></span>
+        </div>
+
+        <div class="take empty" data-take="4">
+          <span class="mid">not rendered</span>
+          <span class="lab"><b>Take 4</b><i>—</i></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ 5 · film -->
+  <section class="screen" id="s-film">
+    <header class="hd">
+      <button class="back" type="button" data-to="pictures" title="Back to the pictures (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">60</span> · Film</h1>
+        <p>22 shots · 59 beats</p>
+      </div>
+    </header>
+
+    <div class="bd film">
+      <div class="stagebox">
+        <div class="frame" id="frame">
+          <span class="st"></span><span class="gr"></span><span class="vg"></span>
+          <button class="play" type="button" id="f-play" aria-label="Play the film">
+            <svg class="ico play-ico" width="22" height="24" viewBox="0 0 22 24" aria-hidden="true">
+              <path d="M3 2.4v19.2L19.4 12 3 2.4z" fill="currentColor"/>
+            </svg>
+            <svg class="ico pause-ico" width="22" height="24" viewBox="0 0 22 24" aria-hidden="true" hidden>
+              <rect x="3" y="2.5" width="5.6" height="19" rx="1.2" fill="currentColor"/>
+              <rect x="13.4" y="2.5" width="5.6" height="19" rx="1.2" fill="currentColor"/>
+            </svg>
+          </button>
+          <span class="tc" id="tc" hidden>0:00 / 6:53</span>
+          <span class="bar"><i id="pbar"></i></span>
+        </div>
+      </div>
+      <p class="fm">
+        <b>6:53</b><span class="sep">·</span>111 MB
+        <span class="w"><span class="d"></span>five beats play as stills</span>
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var screens = {
+    drop: $('#s-drop'), board: $('#s-board'), words: $('#s-words'),
+    pictures: $('#s-pictures'), film: $('#s-film')
+  };
+  var cur = 'drop';
+  var primaryOf = { drop: '#dz', board: null, words: '#w-next', pictures: '#p-next', film: '#f-play' };
+  var backOf = { film: 'pictures', pictures: 'words', words: 'board', board: 'drop' };
+
+  /* ------------------------------------------------------------- film state */
+  var frame = $('#frame'), play = $('#f-play'), tc = $('#tc'), pbar = $('#pbar');
+  var secs = 0, timer = null;
+  function mmss(n) {
+    return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+  }
+  function setPlayIcon(on) {
+    $('.play-ico', play).hidden = on;
+    $('.pause-ico', play).hidden = !on;
+    play.setAttribute('aria-label', on ? 'Pause the film' : 'Play the film');
+  }
+  function stopFilm() {
+    if (timer) { clearInterval(timer); timer = null; }
+    secs = 0;
+    setPlayIcon(false);
+    frame.classList.remove('playing');
+    tc.hidden = true;
+    pbar.style.width = '0%';
+  }
+  play.addEventListener('click', function () {
+    if (timer) {                       // pause
+      clearInterval(timer); timer = null;
+      setPlayIcon(false);
+      return;
+    }
+    setPlayIcon(true);
+    frame.classList.add('playing');
+    tc.hidden = false;
+    tc.textContent = mmss(secs) + ' / 6:53';
+    timer = setInterval(function () {
+      secs = (secs + 1) % 413;
+      tc.textContent = mmss(secs) + ' / 6:53';
+      pbar.style.width = (secs / 413 * 100).toFixed(2) + '%';
+    }, 1000);
+  });
+
+  /* ---------------------------------------------------------- pictures state */
+  var pnext = $('#p-next');
+  var queued = false;
+
+  function resetPictures() {
+    queued = false;
+    pnext.innerHTML = 'Render 2 takes · about 12 minutes <span class="kbd">↵</span>';
+    $$('.take.rendering').forEach(function (t) {
+      t.classList.remove('rendering');
+      t.classList.add('empty');
+      $('.mid', t).textContent = 'not rendered';
+      $('.lab i', t).textContent = '—';
+    });
+    $$('.take').forEach(function (t) { t.classList.toggle('cur', t.dataset.take === '1'); });
+    $$('.take .lab i').forEach(function (i, n) {
+      if (n < 2) { i.textContent = n === 0 ? 'in the film' : 'alternate'; }
+    });
+  }
+
+  function setCurrent(take) {
+    $$('.take').forEach(function (t) { t.classList.remove('cur'); });
+    take.classList.add('cur');
+    $$('.take .lab i').forEach(function (i) {
+      var host = i.closest('.take');
+      if (host.classList.contains('empty') || host.classList.contains('rendering')) return;
+      i.textContent = host === take ? 'in the film' : 'alternate';
+    });
+  }
+
+  $$('.take').forEach(function (t) {
+    if (t.classList.contains('empty')) return;      // nothing to watch yet
+    t.addEventListener('click', function () { setCurrent(t); });
+  });
+
+  pnext.addEventListener('click', function () {
+    if (!queued) {
+      queued = true;
+      $$('.take.empty, .take.rendering').forEach(function (t) {
+        t.classList.remove('empty');
+        t.classList.add('rendering');
+        $('.mid', t).textContent = 'rendering';
+        $('.lab i', t).textContent = 'queued';
+      });
+      pnext.innerHTML = 'Film <span class="kbd">↵</span>';
+    } else {
+      show('film');
+    }
+  });
+
+  /* ------------------------------------------------------------------ ingest */
+  var dz = $('#dz');
+  var reading = false;
+  var stage = $('#dz-count');
+
+  function ingest() {
+    if (reading || cur !== 'drop') return;
+    reading = true;
+    dz.classList.add('reading');
+    var stages = [
+      [400, 'reading page 264 of 412'],
+      [880, 'finding parts'],
+      [1300, '191 parts · 6 chapters']
+    ];
+    stages.forEach(function (s) {
+      setTimeout(function () { stage.textContent = s[1]; }, s[0]);
+    });
+    setTimeout(function () {
+      dz.classList.remove('reading');
+      reading = false;
+      stage.textContent = 'reading page 12 of 412';
+      show('board');
+    }, 1600);
+  }
+
+  dz.addEventListener('click', ingest);
+  dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('hot'); });
+  dz.addEventListener('dragleave', function () { dz.classList.remove('hot'); });
+  dz.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dz.classList.remove('hot');
+    ingest();
+  });
+
+  /* -------------------------------------------------------------- navigation */
+  function show(name) {
+    Object.keys(screens).forEach(function (k) {
+      screens[k].classList.toggle('on', k === name);
+    });
+    cur = name;
+    if (name !== 'film') stopFilm();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+
+  $$('[data-to]').forEach(function (b) {
+    b.addEventListener('click', function () { show(b.dataset.to); });
+  });
+
+  $('#w-next').addEventListener('click', function () { show('pictures'); });
+
+  $$('.tile').forEach(function (t) {
+    t.addEventListener('click', function () {
+      $$('.pn').forEach(function (s) { s.textContent = t.dataset.open; });
+      resetPictures();
+      show('words');
+    });
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (backOf[cur]) { e.preventDefault(); show(backOf[cur]); }
+      return;
+    }
+    if (e.key === 'Enter' && e.target && e.target.closest &&
+        e.target.closest('button, a, input, textarea, select')) {
+      return;                                     // let the focused control act
+    }
+    if (e.key === 'Enter' && primaryOf[cur]) {
+      e.preventDefault();
+      $(primaryOf[cur]).click();
+    }
+  });
+})();
+</script>
+</body>
+</html>
