@@ -43,6 +43,11 @@ when that copy is stale.
 - **A shot whose narration has not been rendered yet plans without ffmpeg.** A missing
   WAV now means "no pauses, no length" straight away instead of running ffmpeg on a file
   that is not there.
+- **A short beat no longer shortens every beat rendered after it in the same job.** Each
+  beat's clip length was capped at the length of the beat before it, so a region whose
+  first beat wanted 3 s rendered every following beat at 3 s too (49 frames instead of up
+  to 97). Each beat is now sized against the model's own limit. Regions rendered in one
+  job before this fix may hold clips that are too short; re-render them.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
