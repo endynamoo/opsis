@@ -464,11 +464,23 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             settings = json.loads(params) if params.strip() else {}
         except ValueError as exc:
             raise HTTPException(422, f"params is not valid JSON: {exc}") from exc
+        if kind == "storyboard":
+            _home_for_storyboard(pid, part_id)
         try:
             return jobs.create(project.dir, kind, beat_targets,
                                part_id=part_id, params=settings)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    def _home_for_storyboard(pid: str, part_id: str) -> None:
+        """A part being storyboarded for the first time gets its workspace inside the
+        project. Recorded here, by the one process that writes project.json; the worker
+        creates the folder when it writes the shots."""
+        with _editing(pid) as project:
+            homes = project.data.setdefault("workspaces", {})
+            if not homes.get(part_id):
+                homes[part_id] = f"{workspace.PARTS_DIR}/{workspace.folder_name(part_id)}"
+                project.save()
 
     @app.post("/api/projects/{pid}/jobs/{job_id}/cancel")
     def cancel_job(pid: str, job_id: str):

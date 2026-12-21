@@ -149,6 +149,15 @@ when that copy is stale.
   paragraphs and parts.
 
 ### Added
+- **Storyboard a part.** A part with no shots now has a "Storyboard this part" button.
+  The worker cuts the book's words into shots of 40 to 90 spoken words, copies the
+  narration exactly as written (paragraph numbers, references and footnotes are not
+  read out), and has the storyboard model paint each shot: a scene, a camera move and
+  two or three beats of 20 to 40 words, the first showing the film's character by name,
+  and nothing from after the story's time. Beats that break a rule are repainted once; what is still off is
+  listed on the job. A first storyboard puts the part's workspace inside the project; a
+  part that already has shots is left alone unless the job is forced, and then the old
+  file is backed up.
 - **A part's workspace can live inside the project.** Attaching a workspace now offers
   "Copy into the project" (on by default): the folder is copied to
   `<project>/parts/<part>/` and the part points at the copy, so moving or deleting the

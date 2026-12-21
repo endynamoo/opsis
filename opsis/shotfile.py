@@ -95,6 +95,16 @@ def _save(path: Path, shots: list[dict]) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def create(path: Path, shots: list[dict]) -> None:
+    """Write a new shots file; FileExistsError if one is already there."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _locked(path):
+        if path.exists():
+            raise FileExistsError(f"{path} already exists")
+        _save(path, shots)
+
+
 def update(path: Path, change: Callable[[list[dict]], object]):
     """Apply `change` to a fresh copy of the shots file and save it, all under its lock.
 
