@@ -12,10 +12,9 @@ same trail.
 from __future__ import annotations
 
 import json
-import os
-import threading
 from pathlib import Path
 
+from . import shotfile
 from .pipeline.director import backup
 
 WORD_LIMIT = 40
@@ -84,10 +83,16 @@ def save(folder: Path, shot_number: int, beats, *,
     if over:
         raise BeatError(f"{len(over)} beat(s) run past {limit} words; split them up")
 
-    saved = backup(shots_path)
-    shot["beats"] = new_beats
-    temp = shots_path.with_name(f"{shots_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    temp.write_text(json.dumps(shots, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temp, shots_path)
+    def change(current: list[dict]) -> Path:
+        # Under the lock, on the file as it is now: a Director or narration write that
+        # landed since the read above is kept.
+        target = next((s for s in current if s.get("i") == shot_number), None)
+        if target is None:
+            raise BeatError(f"shot {shot_number} is not in this workspace")
+        saved = backup(shots_path)
+        target["beats"] = new_beats
+        return saved
+
+    saved = shotfile.update(shots_path, change)
     return {"shot": shot_number, "beats": new_beats, "backup": str(saved),
             "artifacts": artifacts(folder, shot_number)}

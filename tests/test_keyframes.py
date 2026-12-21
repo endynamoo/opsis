@@ -75,6 +75,18 @@ class KeyframeCommandTest(unittest.TestCase):
         args = executors._keyframe_args(self.folder, {}, [1], {}, self.cfg)
         self.assertNotIn("--gguf", args)
 
+    def test_a_job_without_seeds_gets_a_fresh_one_each_time(self):
+        with mock.patch.object(executors.secrets, "randbelow", side_effect=[7, 8]):
+            first = executors._keyframe_args(self.folder, {}, [1], {}, self.cfg)
+            second = executors._keyframe_args(self.folder, {}, [1], {}, self.cfg)
+        self.assertEqual(first[first.index("--seeds") + 1], "7")
+        self.assertEqual(second[second.index("--seeds") + 1], "8")
+
+    def test_a_job_that_names_its_seeds_keeps_them(self):
+        args = executors._keyframe_args(self.folder, {}, [1], {"seeds": "42,17"}, self.cfg)
+        self.assertEqual(args.count("--seeds"), 1)
+        self.assertEqual(args[args.index("--seeds") + 1], "42,17")
+
     def test_only_and_force_are_always_passed(self):
         args = executors._keyframe_args(self.folder, {}, [2, 4], {}, self.cfg)
         self.assertEqual(args[args.index("--only") + 1], "2,4")
