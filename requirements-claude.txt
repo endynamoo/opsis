@@ -1,0 +1,4 @@
+# Optional: the Claude storyboard writer (opsis/storyboard_writers.py).
+# A plain install does not need it; the local lane is the default writer.
+#     pip install -r requirements-claude.txt
+anthropic>=2.24,<3

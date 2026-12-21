@@ -18,6 +18,7 @@ from pathlib import Path
 from . import comfy as comfy_service
 from . import (continuity as continuity_mod, hotswap, jobs, lane as lane_service, proc,
                shotfile, store, takes, workspace)
+from . import storyboard_writers as writers
 from .pipeline import a14b, director as director_mod, storyboard as storyboard_mod, ti2v
 from .pipeline.segcut import plan as plan_beats
 
@@ -470,17 +471,29 @@ def storyboard(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
 
     paragraphs = director_mod.load_paragraphs(project_dir)
     numbers = [n for n in range(int(part["from"]), int(part["to"]) + 1) if n in paragraphs]
+    settings = project.data.get("storyboard") or {}
+    choice = str(params.get("writer") or settings.get("writer") or "local")
     log = jobs.log_path(project_dir, job)
-    lane = lane or lane_service.client(cfg, log)
-    hotswap.make_room(cfg, "storyboard", lane=lane,
-                      comfy=comfy_service.client(cfg, log), params=params, log=log)
+    if choice not in ("", "local"):
+        lane = None
+    if choice in ("", "local"):
+        # Only the local writer needs the card; Claude leaves Comfy running.
+        lane = lane or lane_service.client(cfg, log)
+        hotswap.make_room(cfg, "storyboard", lane=lane,
+                          comfy=comfy_service.client(cfg, log), params=params, log=log)
     try:
-        shots, report = storyboard_mod.storyboard(paragraphs, numbers, lane=lane,
-                                                  subject=subject, style=style)
-    except storyboard_mod.StoryboardError as exc:
+        writer = writers.choose(choice, lane=lane, model_path=cfg.paths.get("lane_model"),
+                                claude_model=params.get("model") or settings.get("model"),
+                                effort=params.get("effort") or settings.get("effort")
+                                or "medium")
+        shots, report = storyboard_mod.storyboard(
+            paragraphs, numbers, writer=writer, subject=subject, style=style,
+            brief_text=(project.data.get("prompts") or {}).get("storyboard"))
+    except (storyboard_mod.StoryboardError, writers.WriterError) as exc:
         raise ExecutorUnavailable(str(exc)) from exc
     finally:
-        lane.stop()
+        if lane is not None:
+            lane.stop()
     _abort_if_cancelled(project_dir, job["id"])
 
     if shots_path.exists():
@@ -493,10 +506,9 @@ def storyboard(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
         shotfile.create(shots_path, shots)
 
     words = report["narration_words"]
-    note = (f"; beats still off in shots {', '.join(str(k) for k in sorted(report['problems']))}"
-            if report["problems"] else "")
-    return (f"storyboard: {report['shots']} shot(s), narration {words[0]}-{words[1]} words "
-            f"a shot{note}")
+    note = "; it needed one correction" if report["corrected"] else ""
+    return (f"storyboard by {report['writer']}: {report['shots']} shot(s), narration "
+            f"{words[0]}-{words[1]} words a shot{note}")
 
 
 def assemble(project_dir: Path, job: dict, cfg) -> str:

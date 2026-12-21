@@ -1,22 +1,21 @@
-"""The storyboard stage: code cuts the shots, the lane paints them."""
+"""The storyboard stage: one brief for any model; code copies narration and checks structure."""
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from opsis import config, executors, jobs, lane as lane_mod, server, shotfile, store, workspace
+from opsis import (config, executors, jobs, lane as lane_mod, server, shotfile, store,
+                   storyboard_writers as writers, workspace)
 from opsis.pipeline import storyboard
 
 SUBJECT = "Michael Faraday"
-GOOD_BEATS = [
-    "Michael Faraday lifts the welded iron ring from the bench, the bar-iron dull and grey "
-    "in the window light, its copper helices wound tight on one side.",
-    "Faraday turns the ring slowly in both hands, studying where the two coils of copper "
-    "wire sit apart on the soft iron, a candle flickering beside him.",
-]
+BEATS = ["Michael Faraday lifts the welded iron ring, dull grey in the window light.",
+         "He turns it in both hands, studying the copper coils wound on one side."]
 PARAS = {
     1: "\u00a7 2. _Evolution of Electricity from Magnetism._",
     2: ("27. A welded ring was made of soft round bar-iron, the metal being seven-eighths "
@@ -29,9 +28,27 @@ PARAS = {
 }
 
 
-class FakeLane:
-    """Answers each chat with the next reply; records what it was asked."""
+def one_shot(conversation):
+    """A valid storyboard: every sentence in one shot (the test passage is short)."""
+    count = int(re.search(r"The passage, (\d+) sentences", conversation[0]["content"]).group(1))
+    return json.dumps({"shots": [{"first": 1, "last": count, "scene": "The laboratory.",
+                                  "camera": "static", "beats": BEATS}]})
 
+
+class FakeWriter:
+    name = "fake"
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def write(self, system, conversation, schema):
+        self.calls.append({"system": system, "conversation": conversation, "schema": schema})
+        reply = self.replies.pop(0)
+        return reply(conversation) if callable(reply) else reply
+
+
+class FakeLane:
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls = []
@@ -40,7 +57,7 @@ class FakeLane:
     def chat(self, messages, **kwargs):
         self.calls.append({"messages": messages, **kwargs})
         reply = self.replies.pop(0)
-        return reply(kwargs) if callable(reply) else reply
+        return reply(messages[1:]) if callable(reply) else reply
 
     def ensure(self):
         return self
@@ -49,15 +66,13 @@ class FakeLane:
         self.stopped += 1
 
 
-def painted(count, beats=None):
-    """A reply that paints `count` shots, sized from the schema it was sent."""
-    def reply(kwargs):
-        n = count or kwargs["response_format"]["json_schema"]["schema"]["properties"][
-            "shots"]["minItems"]
-        return json.dumps({"shots": [{"scene": "The Royal Institution laboratory.",
-                                      "camera": "static", "beats": beats or GOOD_BEATS}
-                                     for _ in range(n)]})
-    return reply
+def _sents(*words):
+    return [{"id": i, "para": 1, "text": "w " * w, "words": w} for i, w in enumerate(words, 1)]
+
+
+def _shot(first, last, beats=2):
+    return {"first": first, "last": last, "scene": "s", "camera": "static",
+            "beats": BEATS[:1] * beats}
 
 
 class SpeakableTest(unittest.TestCase):
@@ -75,117 +90,154 @@ class SpeakableTest(unittest.TestCase):
 class SentencesTest(unittest.TestCase):
     def test_an_abbreviation_does_not_end_a_sentence(self):
         sents = storyboard.sentences(PARAS, [1, 2, 3, 4])
-        texts = [s["text"] for s in sents]
-        self.assertIn("as described in Phil. Trans. 1832.", texts[3])
+        self.assertIn("as described in Phil. Trans. 1832.", sents[3]["text"])
         self.assertEqual([s["id"] for s in sents], list(range(1, len(sents) + 1)))
         self.assertEqual({s["para"] for s in sents}, {2, 3})
 
 
-def _sents(*words_and_paras):
-    return [{"id": i, "para": p, "text": " ".join(["w"] * w) + ".", "words": w}
-            for i, (w, p) in enumerate(words_and_paras, 1)]
+class CheckTest(unittest.TestCase):
+    def test_a_storyboard_that_follows_the_brief_passes(self):
+        reply = {"shots": [_shot(1, 2), _shot(3, 3, beats=3)]}
+        self.assertEqual(storyboard.check(reply, _sents(30, 30, 50)), [])
 
+    def test_a_skipped_sentence_is_named(self):
+        problems = storyboard.check({"shots": [_shot(1, 1), _shot(3, 3)]}, _sents(50, 50, 50))
+        self.assertTrue(any("next unused sentence is 2" in p for p in problems))
 
-class PackTest(unittest.TestCase):
-    def test_every_sentence_once_in_order(self):
-        sents = _sents(*[(17, n // 3) for n in range(30)])
-        shots = storyboard.pack(sents)
-        self.assertEqual([s["id"] for shot in shots for s in shot], list(range(1, 31)))
+    def test_a_shot_over_budget_is_named_unless_it_is_one_sentence(self):
+        self.assertTrue(storyboard.check({"shots": [_shot(1, 2)]}, _sents(60, 60)))
+        self.assertEqual(storyboard.check({"shots": [_shot(1, 1), _shot(2, 2)]},
+                                          _sents(120, 60)), [])
 
-    def test_shots_stay_inside_the_budget(self):
-        sents = _sents(*[(17, n // 3) for n in range(30)])
-        for shot in storyboard.pack(sents)[:-1]:
-            self.assertTrue(40 <= sum(s["words"] for s in shot) <= 90)
+    def test_a_short_shot_is_allowed_only_at_the_end(self):
+        self.assertTrue(storyboard.check({"shots": [_shot(1, 1), _shot(2, 2)]}, _sents(20, 60)))
+        self.assertEqual(storyboard.check({"shots": [_shot(1, 1), _shot(2, 2)]},
+                                          _sents(60, 20)), [])
 
-    def test_a_long_sentence_is_a_shot_of_its_own(self):
-        shots = storyboard.pack(_sents((50, 1), (120, 1), (50, 2)))
-        self.assertEqual([[s["words"] for s in shot] for shot in shots], [[50], [120], [50]])
+    def test_a_short_shot_is_allowed_when_the_next_sentence_cannot_join_it(self):
+        # 25 + 76 > 90: the 25-word sentence has nowhere else to go.
+        self.assertEqual(storyboard.check({"shots": [_shot(1, 1), _shot(2, 2)]},
+                                          _sents(25, 76)), [])
 
-    def test_a_shot_closes_at_a_paragraph_end_once_it_is_long_enough(self):
-        shots = storyboard.pack(_sents((45, 1), (30, 2), (30, 2)))
-        self.assertEqual([[s["para"] for s in shot] for shot in shots], [[1], [2, 2]])
+    def test_beats_must_be_two_or_three(self):
+        problems = storyboard.check({"shots": [_shot(1, 1, beats=1)]}, _sents(50))
+        self.assertTrue(any("needs 2 or 3" in p for p in problems))
 
-    def test_a_short_tail_joins_the_shot_before(self):
-        shots = storyboard.pack(_sents((60, 1), (10, 2)))
-        self.assertEqual(len(shots), 1)
-
-
-class VetTest(unittest.TestCase):
-    def test_good_beats_pass(self):
-        self.assertEqual(storyboard.vet(GOOD_BEATS, SUBJECT), [])
-
-    def test_electric_light_is_out_of_period(self):
-        beats = [GOOD_BEATS[0], GOOD_BEATS[1] + " A light bulb hums overhead."]
-        self.assertTrue(any("does not exist in this period" in p
-                            for p in storyboard.vet(beats, SUBJECT)))
-
-    def test_a_later_beat_may_close_in_on_the_apparatus(self):
-        beats = [GOOD_BEATS[0], "The galvanometer needle swings across the brass dial "
-                                "and settles, the glass face catching the window light."]
-        self.assertEqual(storyboard.vet(beats, SUBJECT), [])
-
-    def test_the_first_beat_must_name_him(self):
-        beats = [GOOD_BEATS[1].replace("Faraday", "The scientist"), GOOD_BEATS[0]]
-        self.assertTrue(storyboard.vet(beats, SUBJECT))
+    def test_unused_sentences_at_the_end_are_named(self):
+        problems = storyboard.check({"shots": [_shot(1, 1)]}, _sents(50, 50))
+        self.assertTrue(any("sentences 2-2 are in no shot" in p for p in problems))
 
 
 class StoryboardTest(unittest.TestCase):
-    def test_narration_is_the_books_words_and_the_schema_fixes_the_count(self):
-        lane = FakeLane([painted(0)])
-        shots, report = storyboard.storyboard(PARAS, [1, 2, 3, 4], lane=lane,
+    def test_narration_is_copied_from_the_sentences_the_model_chose(self):
+        writer = FakeWriter([one_shot])
+        shots, report = storyboard.storyboard(PARAS, [1, 2, 3, 4], writer=writer,
                                               subject=SUBJECT, style="1940s cel")
         spoken = " ".join(storyboard.speakable(PARAS[n]) for n in (2, 3))
-        self.assertEqual(" ".join(s["narration"] for s in shots), spoken)
-        sent = lane.calls[0]["response_format"]["json_schema"]["schema"]
-        self.assertEqual(sent["properties"]["shots"]["minItems"], len(shots))
-        self.assertEqual(sent["properties"]["shots"]["maxItems"], len(shots))
-        self.assertEqual(shots[0]["beats"], GOOD_BEATS)
-        self.assertTrue(all(s["verbatim"] for s in shots))
-        self.assertEqual(report["problems"], {})
+        self.assertEqual(shots[0]["narration"], spoken)
+        self.assertEqual(shots[0]["paras"], [2, 3])
+        self.assertEqual(shots[0]["beats"], BEATS)
+        self.assertFalse(report["corrected"])
+        self.assertEqual(writer.calls[0]["schema"], storyboard.SCHEMA)
+        self.assertIn("storyboard artist", writer.calls[0]["system"])
 
-    def test_only_the_shots_that_broke_a_rule_are_repainted(self):
-        bad = [GOOD_BEATS[0], GOOD_BEATS[1] + " A light bulb hums."]
-        lane = FakeLane([painted(0, bad), painted(0)])
-        shots, report = storyboard.storyboard(PARAS, [1, 2, 3, 4], lane=lane,
+    def test_one_correction_turn_carries_the_specific_errors(self):
+        bad = json.dumps({"shots": [_shot(1, 1)]})
+        writer = FakeWriter([bad, one_shot])
+        shots, report = storyboard.storyboard(PARAS, [2, 3], writer=writer,
                                               subject=SUBJECT, style="s")
-        self.assertEqual(len(lane.calls), 2)
-        self.assertEqual(report["repainted"], len(shots))
-        self.assertEqual(report["problems"], {})
+        self.assertTrue(report["corrected"])
+        retry = writer.calls[1]["conversation"]
+        self.assertEqual(retry[-2], {"role": "assistant", "content": bad})
+        self.assertIn("are in no shot", retry[-1]["content"])
 
-    def test_beats_still_wrong_after_the_retry_are_kept_and_reported(self):
-        bad = [GOOD_BEATS[0], GOOD_BEATS[1] + " A light bulb hums."]
-        lane = FakeLane([painted(0, bad), painted(0, bad)])
-        shots, report = storyboard.storyboard(PARAS, [1, 2, 3, 4], lane=lane,
-                                              subject=SUBJECT, style="s")
-        self.assertEqual(shots[0]["beats"], bad)
-        self.assertEqual(sorted(report["problems"]), [s["i"] for s in shots])
+    def test_a_writer_that_cannot_follow_the_brief_fails_the_stage(self):
+        writer = FakeWriter(["not json", "still not json"])
+        with self.assertRaisesRegex(storyboard.StoryboardError,
+                                    "fake could not follow the brief"):
+            storyboard.storyboard(PARAS, [2, 3], writer=writer, subject=SUBJECT, style="s")
 
-    def test_a_reply_that_is_not_shots_is_an_error(self):
+    def test_a_project_brief_replaces_the_default_and_may_contain_braces(self):
+        writer = FakeWriter([one_shot])
+        storyboard.storyboard(PARAS, [2, 3], writer=writer, subject=SUBJECT, style="s",
+                              brief_text='Our brief {"like": "json"}: {low}-{high} words.')
+        self.assertEqual(writer.calls[0]["system"],
+                         'Our brief {"like": "json"}: 40-90 words.')
+
+    def test_nothing_to_read_is_an_error_before_the_model_is_asked(self):
+        writer = FakeWriter([])
         with self.assertRaises(storyboard.StoryboardError):
-            storyboard.storyboard(PARAS, [2, 3], lane=FakeLane(["not json"]),
-                                  subject=SUBJECT, style="s")
-
-    def test_nothing_to_read_is_an_error_before_the_lane_is_asked(self):
-        lane = FakeLane([])
-        with self.assertRaises(storyboard.StoryboardError):
-            storyboard.storyboard(PARAS, [1, 4], lane=lane, subject=SUBJECT, style="s")
-        self.assertEqual(lane.calls, [])
+            storyboard.storyboard(PARAS, [1, 4], writer=writer, subject=SUBJECT, style="s")
+        self.assertEqual(writer.calls, [])
 
 
-class LaneSchemaTest(unittest.TestCase):
-    def test_a_schema_reaches_llama_server(self):
+class LaneWriterTest(unittest.TestCase):
+    def test_the_schema_reaches_llama_server(self):
         sent = {}
 
         def post(url, payload):
             sent.update(payload)
             return {"choices": [{"message": {"content": "{}"}}]}
 
-        lane = lane_mod.Lane(post_json=post)
-        lane.chat([{"role": "user", "content": "x"}], response_format={"type": "json_schema"})
-        self.assertEqual(sent["response_format"], {"type": "json_schema"})
-        lane.chat([{"role": "user", "content": "x"}])
-        self.assertNotIn("response_format", {k: v for k, v in sent.items()
-                                             if k != "response_format"})
+        writer = writers.LaneWriter(lane_mod.Lane(post_json=post), "C:/m/Qwen3-4B-Q4.gguf")
+        writer.write("brief", [{"role": "user", "content": "x"}], storyboard.SCHEMA)
+        self.assertEqual(sent["messages"][0], {"role": "system", "content": "brief"})
+        self.assertEqual(sent["response_format"]["json_schema"]["schema"], storyboard.SCHEMA)
+        self.assertEqual(writer.name, "local (Qwen3-4B-Q4)")
+
+
+class FakeClaude:
+    def __init__(self, response=None, error=None):
+        self.sent = None
+        self.response, self.error = response, error
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+
+    def create(self, **kwargs):
+        self.sent = kwargs
+        if self.error:
+            raise self.error
+        return self.response
+
+
+def _response(text="{}", stop="end_turn", category=None):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="thinking", thinking=""),
+                 SimpleNamespace(type="text", text=text)],
+        stop_reason=stop, model="claude-opus-5-5",
+        stop_details=SimpleNamespace(category=category) if category else None,
+        usage=SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=5))
+
+
+class ClaudeWriterTest(unittest.TestCase):
+    def test_the_request_carries_the_brief_schema_and_fallback(self):
+        client = FakeClaude(_response('{"shots": []}'))
+        writer = writers.ClaudeWriter(client=client)
+        text = writer.write("brief", [{"role": "user", "content": "x"}], storyboard.SCHEMA)
+        self.assertEqual(text, '{"shots": []}')
+        sent = client.sent
+        self.assertEqual(sent["model"], "claude-opus-5-5")
+        self.assertEqual(sent["system"], "brief")
+        self.assertEqual(sent["output_config"]["format"],
+                         {"type": "json_schema", "schema": storyboard.SCHEMA})
+        self.assertEqual(sent["output_config"]["effort"], "medium")
+        self.assertEqual(sent["fallbacks"], "default")
+        self.assertNotIn("temperature", sent)
+        self.assertEqual(writer.usage[0]["output_tokens"], 20)
+
+    def test_a_refusal_is_an_error_not_a_storyboard(self):
+        writer = writers.ClaudeWriter(client=FakeClaude(_response(stop="refusal", category="x")))
+        with self.assertRaisesRegex(writers.WriterError, "declined"):
+            writer.write("b", [], {})
+
+    def test_missing_credentials_say_how_to_sign_in(self):
+        error = type("AuthenticationError", (Exception,), {})("401")
+        writer = writers.ClaudeWriter(client=FakeClaude(error=error))
+        with self.assertRaisesRegex(writers.WriterError, "ant auth login"):
+            writer.write("b", [], {})
+
+    def test_an_unknown_writer_is_refused(self):
+        with self.assertRaises(writers.WriterError):
+            writers.choose("gpt")
 
 
 class ShotfileCreateTest(unittest.TestCase):
@@ -229,14 +281,27 @@ class StoryboardJobTest(unittest.TestCase):
         job = self.queue({"hotswap": False})
         stored = store.load(self.cfg.projects_dir, self.pid).data["workspaces"]["ch01-p1"]
         self.assertEqual(stored, "parts/ch01-p1")
-        lane = FakeLane([painted(0)])
+        lane = FakeLane([one_shot])
         detail = self.run_job(job, lane)
-        self.assertIn("storyboard:", detail)
+        self.assertIn("storyboard by local", detail)
         shots = shotfile.load(self.project_dir / "parts" / "ch01-p1" / "shots.json")
-        self.assertTrue(shots and shots[0]["beats"] == GOOD_BEATS)
+        self.assertEqual(shots[0]["beats"], BEATS)
         self.assertEqual(lane.stopped, 1)
         project = store.load(self.cfg.projects_dir, self.pid)
         self.assertIsNotNone(workspace.workspace_for(project, "ch01-p1"))
+
+    def test_the_claude_writer_needs_no_lane_and_leaves_comfy_alone(self):
+        job = self.queue({"writer": "claude"})
+        listing = storyboard.request(storyboard.sentences(PARAS, [1, 2, 3, 4]),
+                                     subject=SUBJECT, style="s")
+        claude = writers.ClaudeWriter(client=FakeClaude(_response(one_shot([{"content": listing}]))))
+        with mock.patch("opsis.executors.writers.ClaudeWriter", return_value=claude), \
+                mock.patch("opsis.executors.hotswap.make_room") as room, \
+                mock.patch("opsis.executors.lane_service.client") as lane_client:
+            detail = executors.storyboard(self.project_dir, job, self.cfg)
+        self.assertIn("storyboard by claude", detail)
+        room.assert_not_called()
+        lane_client.assert_not_called()
 
     def test_existing_shots_are_kept_unless_forced_and_then_backed_up(self):
         folder = self.project_dir / "parts" / "ch01-p1"
@@ -247,12 +312,18 @@ class StoryboardJobTest(unittest.TestCase):
         self.assertEqual(shotfile.load(folder / "shots.json")[0]["beats"], ["hand-made"])
 
         forced = self.queue({"hotswap": False, "force": True})
-        self.run_job(forced, FakeLane([painted(0)]))
-        self.assertEqual(shotfile.load(folder / "shots.json")[0]["beats"], GOOD_BEATS)
+        self.run_job(forced, FakeLane([one_shot]))
+        self.assertEqual(shotfile.load(folder / "shots.json")[0]["beats"], BEATS)
         backups = list((folder / "archive").glob("shots-*.json"))
         self.assertEqual(len(backups), 1, "the replaced shots.json was not backed up")
         self.assertEqual(json.loads(backups[0].read_text(encoding="utf-8"))[0]["beats"],
                          ["hand-made"])
+
+    def test_a_writer_that_cannot_follow_the_brief_fails_the_job_and_writes_nothing(self):
+        job = self.queue({"hotswap": False})
+        with self.assertRaisesRegex(executors.ExecutorUnavailable, "could not follow the brief"):
+            self.run_job(job, FakeLane(["{}", "{}"]))
+        self.assertFalse((self.project_dir / "parts" / "ch01-p1" / "shots.json").exists())
 
     def test_a_missing_outside_folder_is_not_recreated(self):
         gone = self.root / "moved-away" / "ch01_1-13"

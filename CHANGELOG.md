@@ -150,14 +150,18 @@ when that copy is stale.
 
 ### Added
 - **Storyboard a part.** A part with no shots now has a "Storyboard this part" button.
-  The worker cuts the book's words into shots of 40 to 90 spoken words, copies the
-  narration exactly as written (paragraph numbers, references and footnotes are not
-  read out), and has the storyboard model paint each shot: a scene, a camera move and
-  two or three beats of 20 to 40 words, the first showing the film's character by name,
-  and nothing from after the story's time. Beats that break a rule are repainted once; what is still off is
-  listed on the job. A first storyboard puts the part's workspace inside the project; a
-  part that already has shots is left alone unless the job is forced, and then the old
-  file is backed up.
+  The storyboard model gets a plain brief and the passage as numbered sentences; it
+  decides where each shot starts and ends and writes its scene, camera move and beats.
+  The narration is copied exactly from the book (paragraph numbers, references and
+  footnotes are not read out), and each shot is checked: every sentence once, in order,
+  40 to 90 spoken words, two or three beats. A storyboard that breaks the brief gets one
+  correction; if it still breaks it, the job fails and says so rather than writing it.
+  The writer is the local lane by default, or Claude for a project that opts in
+  (`"storyboard": {"writer": "claude"}`; the passage is sent to Anthropic, and the
+  `anthropic` package from `requirements-claude.txt` is needed). Claude needs no
+  graphics card, so it does not stop a render. A first storyboard puts the part's
+  workspace inside the project; a part that already has shots is left alone unless the
+  job is forced, and then the old file is backed up.
 - **A part's workspace can live inside the project.** Attaching a workspace now offers
   "Copy into the project" (on by default): the folder is copied to
   `<project>/parts/<part>/` and the part points at the copy, so moving or deleting the

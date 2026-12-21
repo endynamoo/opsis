@@ -1,27 +1,26 @@
 """Storyboard a part: the book's paragraphs in, the pipeline's shots out.
 
-The work is split by what each side is good at. Code cuts the shots: it turns the
-paragraphs into speakable sentences, packs them into shots of LOW..HIGH words, and
-copies the narration verbatim, so narration can never be paraphrased and every shot
-fits its time. The lane only paints: for each shot a scene, a camera move and two or
-three beats, returned under a JSON schema that also holds the beat length.
+The model gets a plain brief, the way a storyboard artist would, and the passage as
+numbered sentences. It decides where each shot begins and ends and paints it: a scene,
+a camera move and its beats. Code does only what code does perfectly: it removes what
+a narrator must not read, numbers the sentences, copies the narration verbatim from
+the sentences the model chose, and checks the result against the brief's structure
+(every sentence once, in order; each shot inside its word budget; two or three beats).
 
-Measured on the Faraday book with Qwen3-4B (21 Dec 2026): every shot's narration
-verbatim and in budget except single sentences longer than HIGH; beats a median of
-22-26 words; 20-60 s a part.
+Nothing here bends the brief to fit a weak model. A reply that breaks the structure
+gets one correction turn with the specific errors, as a tool error would; a second
+failure fails the job and says so. If a model cannot follow the brief, use one that
+can: see opsis/storyboard_writers.py.
 """
 from __future__ import annotations
 
 import json
 import re
 
-from . import director
-
 LOW, HIGH = 40, 90                 # narration words per shot
-BEAT_MIN_CHARS, BEAT_MAX_CHARS = 120, 260   # about 20..40 words
 CAMERAS = ("static", "push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "tilt-down")
 
-# What a narrator must not read out: paragraph numbers, cross-references, figure
+# What a narrator must not read: paragraph numbers, cross-references, figure
 # references, footnote markers, footnotes and section headings.
 _FOOTNOTE = re.compile(r"^\s*\[(?:\w{1,3})\]")
 _HEADING = re.compile(r"^\s*(?:§|\?)\s*\d+\.\s")
@@ -32,14 +31,12 @@ _ABBREV = re.compile(r"\b(?:Phil|Trans|Mag|vol|p|pp|fig|figs|Pl|Mr|Mrs|Dr|Sir|St
                      r"viz|cf|ib|ibid|No|Ann|Chim|Phys|Ed|[ivxlc]{1,5})\.$", re.I)
 _SENTENCE_END = re.compile(r"[.!?][\"')\]]?$")
 
-# The film is set before electric light and modern materials.
-ANACHRONISM = re.compile(r"\b(?:light ?bulbs?|bulbs?|electric (?:lamp|light)s?|fluorescent|"
-                         r"neon|plastic|computer|screen|monitor|phone|digital|LED)\b", re.I)
-
 
 class StoryboardError(RuntimeError):
     pass
 
+
+# ------------------------------------------------------------------ the text
 
 def speakable(paragraph: str) -> str:
     """The paragraph as a narrator would read it; '' when it is not read at all."""
@@ -74,145 +71,136 @@ def sentences(paragraphs: dict[int, str], numbers) -> list[dict]:
     return out
 
 
-def pack(sents: list[dict], low: int = LOW, high: int = HIGH) -> list[list[dict]]:
-    """Consecutive sentences grouped into shots of low..high words.
+# ----------------------------------------------------------------- the brief
 
-    A shot closes at a paragraph end once it has `low` words, or before a sentence that
-    would take it past `high`. A sentence longer than `high` is a shot on its own; a
-    short tail joins the shot before it when that stays near the budget.
-    """
-    shots: list[list[dict]] = []
-    current: list[dict] = []
-    words = 0
-    for i, sentence in enumerate(sents):
-        if current and words + sentence["words"] > high:
-            shots.append(current)
-            current, words = [], 0
-        current.append(sentence)
-        words += sentence["words"]
-        following = sents[i + 1] if i + 1 < len(sents) else None
-        paragraph_ends = following is None or following["para"] != sentence["para"]
-        too_full = following is not None and words + following["words"] > high
-        if words >= low and (paragraph_ends or too_full):
-            shots.append(current)
-            current, words = [], 0
-    if current:
-        last_words = sum(s["words"] for s in shots[-1]) if shots else 0
-        if shots and words < low and last_words + words <= high * 1.3:
-            shots[-1] += current
-        else:
-            shots.append(current)
-    return shots
+BRIEF = """You are the storyboard artist for an animated film made from a book. The narrator reads the book's own words over the pictures, so the film follows the text closely: each shot is a stretch of the text, and its pictures show what those words describe.
+
+You will get the main character, the film's visual style, and a passage of the book as numbered sentences, each with its word count.
+
+Divide the passage into shots. A shot is a run of consecutive sentences, given as the first and last sentence number. The shots cover every sentence once, in order. Each shot's sentences add up to {low} to {high} words, which is about how long a viewer can hold one picture while the narrator speaks; one sentence longer than {high} words is a shot by itself, and a short sentence that cannot join its neighbour without passing {high} may stand alone. Break where the text turns: a new action, a new object, a new idea.
+
+For each shot write:
+- scene: one sentence on where we are and what is in view.
+- camera: one of {cameras}.
+- beats: two or three moments within the shot, in order. Each is one or two sentences a painter could work from: the character doing one thing to one object, and a concrete detail of light, material or framing. The character is in every beat. Name him in full in the first beat; after that "he" is fine. A beat may move in close on what he is handling, but his hand is always his, attached and in frame; never a hand or a face on its own.
+
+Keep to the book's world. Show only people, objects and places the text gives you or that the setting plainly needs, and only what existed in the book's time: if the story is set before electric light, the light comes from windows, candles, lamps and fires. No other people unless the text puts them there, and no writing, captions or labels in the picture.
+
+Answer with the JSON the schema describes and nothing else."""
 
 
-SYSTEM = (
-    "You are the storyboard artist for {film}. You are given the film's shots in order, "
-    "each with the narration spoken over it. For each shot write the picture.\n"
-    "- \"scene\": one sentence: where we are and what is in view, using only things the "
-    "narration names or the place needs. Keep the place the same from shot to shot.\n"
-    "- \"camera\": one of " + ", ".join(CAMERAS) + ".\n"
-    "- \"beats\": 2 or 3 beats, each one or two sentences a painter could paint: "
-    "{subject} doing one action, the object it acts on, and one concrete detail of light, "
-    "material or framing. The first beat shows {subject} and names him in full; later "
-    "beats may show him or close in on what he is working with. No lone body parts, no "
-    "other people, no text or captions.\n"
-    "- Invent nothing the narration does not contain. Stay in the style's palette.\n"
-    "- {period}\n"
-    "Reply with JSON only: one entry per shot, in the same order."
-)
-PERIOD = ("The story is set before electric light: daylight, candles, oil lamps and the "
-          "fire are the only light; no bulbs, screens or plastic.")
+def brief(text: str | None = None) -> str:
+    """The system prompt: a project's own brief if it has one, else the default."""
+    # Plain replacement, not str.format: a brief someone writes may contain braces.
+    return ((text or BRIEF).replace("{low}", str(LOW)).replace("{high}", str(HIGH))
+            .replace("{cameras}", ", ".join(CAMERAS)))
 
 
-def schema(count: int) -> dict:
-    return {"type": "object", "required": ["shots"], "properties": {"shots": {
-        "type": "array", "minItems": count, "maxItems": count, "items": {
-            "type": "object", "required": ["scene", "camera", "beats"],
-            "properties": {
-                "scene": {"type": "string"},
-                "camera": {"type": "string", "enum": list(CAMERAS)},
-                "beats": {"type": "array", "minItems": 2, "maxItems": 3, "items": {
-                    "type": "string", "minLength": BEAT_MIN_CHARS,
-                    "maxLength": BEAT_MAX_CHARS}},
-            }}}}}
+SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["shots"],
+    "properties": {"shots": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["first", "last", "scene", "camera", "beats"],
+        "properties": {
+            "first": {"type": "integer"},
+            "last": {"type": "integer"},
+            "scene": {"type": "string"},
+            "camera": {"type": "string", "enum": list(CAMERAS)},
+            "beats": {"type": "array", "items": {"type": "string"}},
+        }}}},
+}
 
 
-def messages(groups: list[list[dict]], *, subject: str, style: str,
-             film: str = "a hand-painted 1940s animated film of a book",
-             period: str = PERIOD) -> list[dict]:
-    listing = "\n\n".join(f"Shot {i}: " + " ".join(s["text"] for s in group)
-                          for i, group in enumerate(groups, 1))
-    return [
-        {"role": "system", "content": SYSTEM.format(film=film, subject=subject,
-                                                    period=period)},
-        {"role": "user", "content": f"Character: {subject}\nStyle: {style}\n"
-                                    f"{len(groups)} shots:\n\n{listing}\n\n"
-                                    f"JSON for all {len(groups)} shots now."},
-    ]
+def request(sents: list[dict], *, subject: str, style: str) -> str:
+    listing = "\n".join(f"[{s['id']}] ({s['words']} words) {s['text']}" for s in sents)
+    return (f"Main character: {subject}\nVisual style: {style}\n\n"
+            f"The passage, {len(sents)} sentences:\n\n{listing}")
 
 
-def vet(beats: list[str], subject: str) -> list[str]:
-    """What is wrong with a shot's beats, phrased as a correction."""
-    # Later beats may be inserts of the apparatus: a cut to the needle or the bubbles is
-    # film grammar, and the 4B lane writes them unprompted. Measured: requiring him in
-    # every beat made it repaint nearly every shot and still miss, at twice the time.
-    problems = list(director.vet(beats, subject))
-    for beat in beats:
-        found = ANACHRONISM.search(beat)
-        if found:
-            problems.append(f"'{found.group(0)}' does not exist in this period")
+# --------------------------------------------------------------- the checks
+
+def check(reply: dict, sents: list[dict]) -> list[str]:
+    """Where the reply breaks the brief's structure, as corrections. [] when it holds."""
+    words = {s["id"]: s["words"] for s in sents}
+    shots = reply.get("shots") if isinstance(reply, dict) else None
+    if not isinstance(shots, list) or not shots:
+        return ["the reply has no shots"]
+    problems: list[str] = []
+    expected = 1
+    for number, shot in enumerate(shots, 1):
+        first, last = shot.get("first"), shot.get("last")
+        if not isinstance(first, int) or not isinstance(last, int) or first > last:
+            problems.append(f"shot {number}: first and last must be sentence numbers, "
+                            f"first <= last")
+            continue
+        if first != expected:
+            problems.append(f"shot {number} starts at sentence {first}; the next unused "
+                            f"sentence is {expected}")
+        if last > len(sents):
+            problems.append(f"shot {number} ends at sentence {last}; there are only "
+                            f"{len(sents)}")
+        total = sum(words.get(i, 0) for i in range(first, min(last, len(sents)) + 1))
+        if total > HIGH and first != last:
+            problems.append(f"shot {number} (sentences {first}-{last}) is {total} words; "
+                            f"at most {HIGH} unless it is one sentence")
+        # Short is fine at the end, or where the next sentence would not fit with it.
+        fits_more = last < len(sents) and total + words.get(last + 1, 0) <= HIGH
+        if total < LOW and fits_more:
+            problems.append(f"shot {number} (sentences {first}-{last}) is {total} words; "
+                            f"at least {LOW}")
+        beats = [b for b in shot.get("beats") or [] if isinstance(b, str) and b.strip()]
+        if not 2 <= len(beats) <= 3:
+            problems.append(f"shot {number} has {len(beats)} beats; it needs 2 or 3")
+        expected = last + 1
+    if expected <= len(sents):
+        problems.append(f"sentences {expected}-{len(sents)} are in no shot")
     return problems
 
 
-def _paint(lane, groups, *, subject, style) -> list[dict]:
-    text = lane.chat(messages(groups, subject=subject, style=style),
-                     max_tokens=min(8000, 300 * len(groups) + 400),
-                     response_format={"type": "json_schema",
-                                      "json_schema": {"name": "shots",
-                                                      "schema": schema(len(groups))}})
-    try:
-        painted = json.loads(text)["shots"]
-    except (ValueError, KeyError, TypeError) as exc:
-        raise StoryboardError(f"the lane did not return shots JSON: {str(text)[:200]}") from exc
-    if len(painted) != len(groups):
-        raise StoryboardError(f"asked for {len(groups)} shots, got {len(painted)}")
-    return painted
+# ---------------------------------------------------------------- the work
 
-
-def storyboard(paragraphs: dict[int, str], numbers, *, lane, subject: str,
-               style: str) -> tuple[list[dict], dict]:
+def storyboard(paragraphs: dict[int, str], numbers, *, writer, subject: str, style: str,
+               brief_text: str | None = None) -> tuple[list[dict], dict]:
     """Shots for the given paragraphs, in the pipeline's shots.json format, and a report.
 
-    One correction round repaints only the shots whose beats broke a rule; a shot that
-    is still wrong keeps its beats and is listed in the report, never dropped.
+    `writer.write(system, conversation, schema) -> str` returns the model's JSON text;
+    opsis/storyboard_writers.py has the local lane and Claude.
     """
-    groups = pack(sentences(paragraphs, numbers))
-    if not groups:
+    sents = sentences(paragraphs, numbers)
+    if not sents:
         raise StoryboardError("these paragraphs have nothing a narrator would read")
-    painted = _paint(lane, groups, subject=subject, style=style)
+    system = brief(brief_text)
+    conversation = [{"role": "user", "content": request(sents, subject=subject, style=style)}]
 
-    bad = [i for i, shot in enumerate(painted) if vet(shot.get("beats") or [], subject)]
-    if bad:
+    problems: list[str] = []
+    for attempt in range(2):
+        text = writer.write(system, conversation, SCHEMA)
         try:
-            retry = _paint(lane, [groups[i] for i in bad], subject=subject, style=style)
-        except StoryboardError:
-            retry = []          # the first answer stands; its problems are reported
-        for i, shot in zip(bad, retry):
-            if len(vet(shot.get("beats") or [], subject)) < len(
-                    vet(painted[i].get("beats") or [], subject)):
-                painted[i] = shot
+            reply = json.loads(text)
+        except ValueError:
+            reply, problems = {}, ["the reply is not JSON"]
+        else:
+            problems = check(reply, sents)
+        if not problems:
+            break
+        if attempt == 0:
+            conversation = conversation + [
+                {"role": "assistant", "content": text},
+                {"role": "user", "content": "That breaks the brief: " + "; ".join(problems[:12])
+                 + ". Answer again with the whole storyboard."}]
+    if problems:
+        raise StoryboardError(f"{writer.name} could not follow the brief: "
+                              + "; ".join(problems[:5]))
 
-    shots, problems = [], {}
-    for i, (group, shot) in enumerate(zip(groups, painted), 1):
-        narration = " ".join(s["text"] for s in group)
-        beats = [b.strip() for b in shot.get("beats") or [] if isinstance(b, str) and b.strip()]
-        issues = vet(beats, subject)
-        if issues:
-            problems[i] = issues
-        shots.append({"i": i, "paras": sorted({s["para"] for s in group}),
+    by_id = {s["id"]: s for s in sents}
+    shots = []
+    for i, shot in enumerate(reply["shots"], 1):
+        chosen = [by_id[n] for n in range(shot["first"], shot["last"] + 1)]
+        narration = " ".join(s["text"] for s in chosen)
+        shots.append({"i": i, "paras": sorted({s["para"] for s in chosen}),
                       "narration": narration, "narration_en": narration, "lang": "en",
-                      "verbatim": True, "camera": shot.get("camera") or "static",
-                      "scene": shot.get("scene") or "", "beats": beats})
+                      "verbatim": True, "camera": shot["camera"], "scene": shot["scene"],
+                      "beats": [b.strip() for b in shot["beats"] if b.strip()]})
     words = [len(s["narration"].split()) for s in shots]
-    return shots, {"shots": len(shots), "repainted": len(bad), "problems": problems,
+    return shots, {"shots": len(shots), "corrected": attempt == 1, "writer": writer.name,
                    "narration_words": [min(words), max(words)]}
