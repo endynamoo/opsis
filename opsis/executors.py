@@ -370,7 +370,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
                   params: dict) -> int:
     """Append an empty take slot, promoting the bare clip to take 0 first."""
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
         entry.setdefault("takes", [])
         if not entry["takes"]:
@@ -386,7 +386,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
 def _commit_take(folder: Path, shot: int, beat: int, index: int,
                  name: str, secs: float | None) -> None:
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data[takes.key(shot, beat)]
         entry["takes"][index].update(file=name, secs=secs)
         entry["current"] = index
