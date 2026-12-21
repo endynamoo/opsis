@@ -34,6 +34,52 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **The last beat of a shot no longer takes the time of two.** Cutting a shot into beats
+  asked for one cut too many and threw the last away, so the extra cut fell mid-line and
+  the final beat ran long: a 30 s shot with three beats split 10 / 5 / 15.6 s instead of
+  about 10 / 10 / 10.6 s, and the long last beat was slowed or ping-ponged to fit. The
+  timeline shows the corrected lengths at once; clips rendered before this fix were made
+  for the old lengths, so re-render a beat to get a clip of the right length.
+- **A shot whose narration has not been rendered yet plans without ffmpeg.** A missing
+  WAV now means "no pauses, no length" straight away instead of running ffmpeg on a file
+  that is not there.
+- **A short beat no longer shortens every beat rendered after it in the same job.** Each
+  beat's clip length was capped at the length of the beat before it, so a region whose
+  first beat wanted 3 s rendered every following beat at 3 s too (49 frames instead of up
+  to 97). Each beat is now sized against the model's own limit. Regions rendered in one
+  job before this fix may hold clips that are too short; re-render them.
+- **Regenerate now draws something new.** Without a seed named in the job, every motion
+  render of a beat used the same seed (42 plus the beat number) and every keyframe render
+  used 42, so regenerating with the same keyframe and wording redrew the same picture.
+  Each render now gets a fresh seed. A motion take records its seed so it can be repeated;
+  a keyframe job's seed is in its log. A seed of 0 is now honoured instead of being
+  treated as "none".
+- **The timeline's "fits / slowed / ping-pong" note now describes the clip the film will
+  use.** It was worked out from the first render of a beat even after you chose another
+  take, and it ignored `edits.json`. It now follows the current take (or the original clip
+  when that take's file is gone, as assembling does), applies a trim first, and shows a
+  handling set in `edits.json`, including "holds its last frame" for a freeze.
+- **Cancelling a job can no longer be lost to the worker picking it up.** A cancel that
+  landed in the instant the worker was starting the job was overwritten with "running",
+  and the job ran anyway. A cancel now leaves a mark nothing overwrites: the worker checks
+  it before starting, while running and when finishing, so a cancelled job stays cancelled.
+- **Jobs from different films now run oldest first.** The worker took the first queued job
+  of the first film in alphabetical order, so a busy film whose name sorted early could
+  keep every other film waiting. It now always takes the job that was queued earliest.
+- **A finished render can no longer be dropped, or wipe a beat's other takes, because
+  Windows briefly held `takes.json`.** While the app was reading the file, the worker
+  recording a new take could fail outright. If the read inside an update was the one
+  blocked, the file was treated as empty and every take of the part was overwritten.
+  Saving now waits out a short hold, and an update that cannot read the file stops
+  instead of saving over it. Two updates arriving at the same moment also no longer
+  crash on the lock between them.
+- **Editing a shot's beats while the Director or narration works on the same part no
+  longer loses one of the changes.** The beat editor, the Director and narration each
+  loaded, changed and saved the whole shot list on their own, so whichever saved last
+  undid the others. The Director held its copy through minutes of model calls, so a beat
+  you fixed by hand in that time was silently replaced. All three now change the shot
+  list one at a time on its latest contents. A shot you edit while the Director works
+  keeps your edit, and the Director reports it as skipped.
 - **Re-splitting a book can no longer point a part's work at different text.** Parts are
   numbered by position, so after a re-plan or re-segment the same part number could cover
   other paragraphs, and an attached workspace went with the number. The safety check
