@@ -156,6 +156,7 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
                 raise HTTPException(502, str(exc)) from exc
         else:
             raise HTTPException(422, "give a file, some text, or a link")
+        extracted = ingest.strip_gutenberg(extracted)
 
         try:
             project = store.create(cfg.projects_dir, title, author=author, part_size=size,

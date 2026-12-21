@@ -49,6 +49,35 @@ def _tidy(text: str) -> str:
     return text.strip()
 
 
+GUTENBERG_START = re.compile(
+    r"^[ \t]*\*{3}[ \t]*START OF (?:THE|THIS) PROJECT GUTENBERG E-?BOOK\b[^*]{0,300}\*{3}[ \t]*$",
+    re.I | re.M)
+GUTENBERG_END = re.compile(
+    r"^[ \t]*\*{3}[ \t]*END OF (?:THE|THIS) PROJECT GUTENBERG E-?BOOK\b", re.I | re.M)
+GUTENBERG_END_LINE = re.compile(
+    r"^[ \t]*End of (?:the )?Project Gutenberg(?:'s)? (?:E-?book|E-?text)\b.*$", re.I | re.M)
+
+
+def strip_gutenberg(text: str) -> str:
+    """The book without Project Gutenberg's header, licence and footer.
+
+    Only text between the `*** START OF ... ***` and `*** END OF ...` markers is the
+    book; everything outside them is boilerplate that would otherwise become the first
+    and last parts of the film. Text without the markers comes back unchanged.
+    """
+    start = GUTENBERG_START.search(text)
+    if start is None:
+        return text
+    body = text[start.end():]
+    end = GUTENBERG_END.search(body)
+    if end is not None:
+        body = body[:end.start()]
+    tail = list(GUTENBERG_END_LINE.finditer(body))
+    if tail and not body[tail[-1].end():].strip():
+        body = body[:tail[-1].start()]
+    return body.strip()
+
+
 def _paragraphs(text: str) -> str:
     """Rejoin wrapped lines, keeping blank-line paragraph breaks."""
     blocks = re.split(r"\n\s*\n", text)
