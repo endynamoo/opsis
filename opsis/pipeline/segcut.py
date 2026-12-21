@@ -17,6 +17,8 @@ def sentence_pauses(wav, noise="-38dB", d=0.38):
     A missing or unreadable WAV yields no pauses rather than an exception: the
     planner then treats the shot as one segment.
     """
+    if not os.path.isfile(wav):
+        return []
     p = run(["ffmpeg", "-i", wav, "-af",
              f"silencedetect=noise={noise}:d={d}", "-f", "null", "-"],
             check=False)
@@ -67,6 +69,8 @@ def pick_cut_times(cues, wav_dur, want):
 def wav_duration(wav, s):
     if s.get("dur"):
         return float(s["dur"])
+    if not os.path.isfile(wav):
+        return 0.0
     result = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                   "-of", "csv=p=0", wav], check=False)
     try:
@@ -84,7 +88,9 @@ def plan(shots, frames, audios, fps=24, pad=0.6):
         clip_len = dur + pad
         beats = s.get("beats") or []
         if beats:
-            cuts = pick_cut_times(sentence_pauses(wav), dur, len(beats))[:len(beats) - 1]
+            # n beats need n - 1 cuts. Asking for n and dropping the last one
+            # handed the final beat its own share plus the one after it.
+            cuts = pick_cut_times(sentence_pauses(wav), dur, len(beats) - 1)
             bounds = [0.0] + cuts + [clip_len]
             for k in range(len(beats)):
                 start = bounds[k] if k < len(bounds) else clip_len

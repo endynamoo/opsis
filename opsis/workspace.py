@@ -44,17 +44,46 @@ def probe_seconds(path: Path) -> float | None:
     return seconds
 
 
-def _handling(wanted: float, have: float | None) -> dict:
+def _handling(wanted: float, have: float | None, edit: dict | None = None) -> dict:
+    """How assemble will fit the current take to its beat, as `edits.json` says.
+
+    `have` is the length of the clip assemble will play. A trim shortens it before anything else, and
+    a handling set in `edits.json` wins over the automatic choice, as in assemble.
+    """
+    edit = edit or {}
     if have is None:
         return {"kind": "missing", "label": "no clip", "ratio": None}
+    trim = edit.get("trim")
+    if have > 0 and isinstance(trim, (list, tuple)) and len(trim) == 2:
+        try:
+            start, end = max(0.0, float(trim[0])), min(have, float(trim[1]))
+            have = max(0.0, end - start)
+        except (TypeError, ValueError):
+            pass
     if have <= 0:
         return {"kind": "missing", "label": "empty clip", "ratio": None}
     ratio = wanted / have
+    forced = edit.get("handling", "auto")
+    if forced == "freeze":
+        return {"kind": "freeze", "label": "holds last frame", "ratio": ratio}
+    if forced == "slow":
+        return {"kind": "slow", "label": f"×{ratio:.2f} slow (set)", "ratio": ratio}
+    if forced == "pingpong":
+        return {"kind": "pingpong", "label": f"×{ratio:.2f} ping-pong (set)", "ratio": ratio}
     if ratio <= 1.04:
         return {"kind": "fits", "label": "fits", "ratio": ratio}
     if ratio <= 1.9:
         return {"kind": "slow", "label": f"×{ratio:.2f} slow", "ratio": ratio}
     return {"kind": "pingpong", "label": f"×{ratio:.2f} ping-pong", "ratio": ratio}
+
+
+def _load_edits(workspace: Path) -> dict:
+    """`edits.json`, or nothing when it is missing or unreadable (as assemble treats it)."""
+    try:
+        data = json.loads((workspace / "edits.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _beat_text(shot: dict, k: int) -> str:
@@ -78,11 +107,10 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
 
     rows = segcut.plan(shots, frames, audio, fps=FPS)
     takes_data = takes_store.load(workspace)
+    edits = _load_edits(workspace)
     by_shot: dict[int, dict] = {}
     for (shot, k, image, n_frames, clip_len, narr_secs) in rows:
         wanted = round(n_frames / FPS, 3)
-        clip = motion / f"m{shot['i']:02d}_{k}.mp4"
-        have = probe_seconds(clip) if clip.exists() else None
         view = takes_store.beat_view(takes_data, motion, shot["i"], k)
         current = view["takes"][view["current"]] if view["takes"] else None
         # A clip can exist and still be unprobeable (a half-written or corrupt file); that
@@ -90,6 +118,11 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
         # A take can be recorded in takes.json while its file is gone (deleted, or a
         # render that never wrote it): probe_seconds() then returns None.
         current_secs = probe_seconds(motion / current["file"]) if current else None
+        # What assemble will play: the current take's file, else the bare clip.
+        played_secs = current_secs
+        if not (current and (motion / current["file"]).exists()):
+            bare = motion / f"m{shot['i']:02d}_{k}.mp4"
+            played_secs = probe_seconds(bare) if bare.exists() else None
         entry = by_shot.setdefault(shot["i"], {
             "i": shot["i"],
             "camera": shot.get("camera", "static"),
@@ -103,7 +136,7 @@ def read_timeline(workspace: Path, part: dict | None = None) -> dict:
             "has_keyframe": Path(image).exists(),
             "clip": current["file"] if current else None,
             "clip_secs": round(current_secs, 3) if current_secs is not None else None,
-            "handling": _handling(wanted, have),
+            "handling": _handling(wanted, played_secs, edits.get(f"{shot['i']:02d}_{k}")),
             "takes": view["takes"],
             "current_take": view["current"],
             "text": _beat_text(shot, k),

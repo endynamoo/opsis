@@ -69,6 +69,34 @@ class TimelineTest(unittest.TestCase):
         self.assertIn(second["handling"]["kind"], ("slow", "pingpong"))
         self.assertEqual(timeline["stretched"], 1)
 
+    def test_handling_is_judged_on_the_current_take_not_the_bare_clip(self):
+        """The bare 2 s clip is take 0; a 7 s take 1 is current, so the beat fits."""
+        run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x36:d=7",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p",
+             str(self.root / "motion" / "m01_1_t1.mp4")])
+        (self.root / "takes.json").write_text(json.dumps({"01_1": {"current": 1, "takes": [
+            {"file": "m01_1.mp4", "secs": None, "seed": None, "params": {}},
+            {"file": "m01_1_t1.mp4", "secs": 7.0, "seed": 7, "params": {}}]}}),
+            encoding="utf-8")
+        second = workspace.read_timeline(self.root)["shots"][0]["beats"][1]
+        self.assertEqual(second["clip"], "m01_1_t1.mp4")
+        self.assertEqual(second["handling"]["kind"], "fits")
+
+    def test_a_current_take_with_no_file_is_judged_on_the_bare_clip(self):
+        """assemble plays the bare clip when the current take's file is gone."""
+        (self.root / "takes.json").write_text(json.dumps({"01_0": {"current": 1, "takes": [
+            {"file": "m01_0.mp4", "secs": None, "seed": None, "params": {}},
+            {"file": "m01_0_t1.mp4", "secs": None, "seed": 7, "params": {}}]}}),
+            encoding="utf-8")
+        first = workspace.read_timeline(self.root)["shots"][0]["beats"][0]
+        self.assertEqual(first["handling"]["kind"], "fits")
+
+    def test_a_handling_set_in_edits_wins(self):
+        (self.root / "edits.json").write_text(json.dumps({"01_1": {"handling": "freeze"}}),
+                                              encoding="utf-8")
+        second = workspace.read_timeline(self.root)["shots"][0]["beats"][1]
+        self.assertEqual(second["handling"]["kind"], "freeze")
+
     def test_missing_clip_is_flagged(self):
         root = _make_workspace(Path(tempfile.mkdtemp()) / "ch01_1-13", clips=False)
         timeline = workspace.read_timeline(root)
@@ -104,6 +132,31 @@ class TimelineTest(unittest.TestCase):
         first = timeline["shots"][0]["beats"][0]
         self.assertEqual(first["clip"], "m01_0_t1.mp4")
         self.assertIsNone(first["clip_secs"])
+
+
+class HandlingTest(unittest.TestCase):
+    """The label must say what assemble will do with the current take."""
+
+    def test_auto_follows_the_ratio(self):
+        self.assertEqual(workspace._handling(5.0, 5.0)["kind"], "fits")
+        self.assertEqual(workspace._handling(6.0, 4.0)["kind"], "slow")
+        self.assertEqual(workspace._handling(9.0, 3.0)["kind"], "pingpong")
+
+    def test_a_trim_shortens_the_take_first(self):
+        result = workspace._handling(5.0, 6.0, {"trim": [1.0, 3.5]})
+        self.assertEqual(result["kind"], "pingpong")
+        self.assertAlmostEqual(result["ratio"], 2.0)
+
+    def test_a_set_handling_wins_over_the_ratio(self):
+        self.assertEqual(workspace._handling(5.0, 5.0, {"handling": "pingpong"})["kind"],
+                         "pingpong")
+        self.assertEqual(workspace._handling(9.0, 3.0, {"handling": "slow"})["kind"], "slow")
+        self.assertEqual(workspace._handling(5.0, 2.0, {"handling": "freeze"})["kind"],
+                         "freeze")
+
+    def test_no_take_is_missing_whatever_edits_say(self):
+        self.assertEqual(workspace._handling(5.0, None, {"handling": "freeze"})["kind"],
+                         "missing")
 
 
 if __name__ == "__main__":

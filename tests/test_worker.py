@@ -122,6 +122,20 @@ class WorkerTest(unittest.TestCase):
         finished = worker.run_once(self.cfg, executor)
         self.assertEqual(finished["state"], "cancelled")
 
+    def test_a_cancel_whose_record_write_was_lost_is_still_a_cancel(self):
+        """Only the cancel marker survived (the record still says running)."""
+        holder = {}
+
+        def executor(project_dir, job, cfg):
+            jobs._cancel_marker(project_dir, holder["id"]).write_text("now", encoding="utf-8")
+            raise jobs.Cancelled("stopped between beats")
+
+        job = jobs.create(self.project_dir, "continuity", ["all"], part_id="ch01-p1")
+        holder["id"] = job["id"]
+        finished = worker.run_once(self.cfg, executor)
+        self.assertEqual(finished["state"], "cancelled")
+        self.assertEqual(jobs.load(self.project_dir, job["id"])["state"], "cancelled")
+
     def test_run_forever_drains_the_queue_and_stops(self):
         for beat in ("01_0", "01_1", "01_2"):
             jobs.create(self.project_dir, "motion", [beat])
