@@ -199,6 +199,12 @@ when that copy is stale.
   paragraphs and parts.
 
 ### Added
+- **A part's workspace can live inside the project.** Attaching a workspace now offers
+  "Copy into the project" (on by default): the folder is copied to
+  `<project>/parts/<part>/` and the part points at the copy, so moving or deleting the
+  original no longer breaks the film. The original is only read, never changed. A part
+  already attached from elsewhere can be copied in later the same way. Both are refused
+  while a job for that part is queued or running. Deleting the project deletes its copies.
 - **The board carries pictures.** Each part tile leads with a 320×180 still of the frame
   that part opens on (its first keyframe, or a frame of its first take), made on the CPU and
   cached until the source changes. A tile also carries its take count and a progress bar
