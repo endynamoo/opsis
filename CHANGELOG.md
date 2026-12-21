@@ -73,6 +73,13 @@ when that copy is stale.
   Saving now waits out a short hold, and an update that cannot read the file stops
   instead of saving over it. Two updates arriving at the same moment also no longer
   crash on the lock between them.
+- **Editing a shot's beats while the Director or narration works on the same part no
+  longer loses one of the changes.** The beat editor, the Director and narration each
+  loaded, changed and saved the whole shot list on their own, so whichever saved last
+  undid the others. The Director held its copy through minutes of model calls, so a beat
+  you fixed by hand in that time was silently replaced. All three now change the shot
+  list one at a time on its latest contents. A shot you edit while the Director works
+  keeps your edit, and the Director reports it as skipped.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
