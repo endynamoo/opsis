@@ -222,6 +222,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["chapter_count"], 3)
 
+    def test_a_gutenberg_book_starts_at_the_book_not_the_licence(self):
+        from tests.test_ingest import GUTENBERG
+        created = self.client.post("/api/projects", data={
+            "title": "Faraday", "text": GUTENBERG}).json()
+        text = self.client.get(f'/api/projects/{created["id"]}/text').json()["text"]
+        self.assertTrue(text.startswith("Produced by a volunteer."))
+        self.assertNotIn("anyone anywhere", text)
+
     # -- delete ------------------------------------------------------
     def test_delete_then_404(self):
         created = self.client.post("/api/projects", data={"title": "Gone", "text": BOOK}).json()

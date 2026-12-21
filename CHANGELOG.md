@@ -87,6 +87,11 @@ when that copy is stale.
   re-segment now refuse while any part has a workspace attached. Forced, they keep each
   workspace on the part that covers the same paragraphs and detach the rest; detached
   folders are listed in the project and left untouched on disk.
+- **A Project Gutenberg book now starts at the book.** The header, licence and footer
+  around the text were imported as paragraphs, so the first part of the film was the
+  licence. Only the text between Gutenberg's START and END markers is kept now; other
+  books are unchanged. Projects already imported keep their text: import the book again
+  to drop the boilerplate.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
