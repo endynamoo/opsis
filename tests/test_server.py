@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from opsis import config, server, takes
+from opsis import config, jobs, server, takes, workspace
 from tests.test_workspace import HAS_FFMPEG, _make_workspace
 
 BOOK = (
@@ -386,6 +386,126 @@ class WorkspaceEndpointTest(unittest.TestCase):
             data={"kind": "director", "targets": "1,2"})
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json()["kind"], "director")
+
+
+def _plain_workspace(folder: Path) -> Path:
+    """A workspace with no media tools needed: shots, a take record and one clip."""
+    (folder / "motion").mkdir(parents=True)
+    (folder / "shots.json").write_text(json.dumps([{"i": 1, "beats": ["a", "b"]}]),
+                                       encoding="utf-8")
+    (folder / "takes.json").write_text("{}", encoding="utf-8")
+    (folder / "motion" / "m01_0.mp4").write_bytes(b"clip bytes")
+    return folder
+
+
+def _snapshot(folder: Path) -> dict:
+    return {str(p.relative_to(folder)): p.read_bytes()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+class CopyInTest(unittest.TestCase):
+    """A workspace copied into the project: the part points at the copy, the original
+    folder is read and never changed."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cfg = config.load(self.tmp / "config.json", data_dir=self.tmp / "data")
+        self.cfg.ensure_dirs()
+        self.client = TestClient(server.create_app(self.cfg))
+        self.project = self.client.post("/api/projects", data={
+            "title": "Copy", "text": BOOK, "part_size": 1}).json()
+        self.pid = self.project["id"]
+        self.part_id = self.project["parts"][0]["id"]
+        self.project_dir = self.cfg.projects_dir / self.pid
+        self.original = _plain_workspace(self.tmp / "elsewhere" / "ch01_1-13")
+        self.before = _snapshot(self.original)
+
+    def attach(self, copy):
+        return self.client.post(f"/api/projects/{self.pid}/workspaces", data={
+            "part_id": self.part_id, "path": str(self.original),
+            "copy_in": "true" if copy else "false"})
+
+    def test_attach_with_copy_points_the_part_inside_the_project(self):
+        response = self.attach(copy=True)
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = response.json()["workspaces"][self.part_id]
+        self.assertEqual(stored, f"parts/{workspace.folder_name(self.part_id)}")
+        copy = self.project_dir / stored
+        self.assertEqual(_snapshot(copy), self.before)
+        self.assertEqual(_snapshot(self.original), self.before)
+
+        served = self.client.get(f"/api/media?pid={self.pid}&part_id={self.part_id}"
+                                 f"&rel=motion/m01_0.mp4")
+        self.assertEqual(served.status_code, 200)
+        # The part now reads the copy: a change to the original no longer shows.
+        (self.original / "motion" / "m01_0.mp4").write_bytes(b"changed later")
+        served = self.client.get(f"/api/media?pid={self.pid}&part_id={self.part_id}"
+                                 f"&rel=motion/m01_0.mp4")
+        self.assertEqual(served.content, b"clip bytes")
+
+    def test_an_attached_workspace_can_be_copied_in_later(self):
+        self.assertEqual(self.attach(copy=False).status_code, 200)
+        response = self.client.post(f"/api/projects/{self.pid}/parts/{self.part_id}/import")
+        self.assertEqual(response.status_code, 200, response.text)
+        stored = response.json()["workspaces"][self.part_id]
+        self.assertFalse(Path(stored).is_absolute())
+        self.assertTrue((self.project_dir / stored / "shots.json").exists())
+        self.assertEqual(_snapshot(self.original), self.before)
+
+        again = self.client.post(f"/api/projects/{self.pid}/parts/{self.part_id}/import")
+        self.assertEqual(again.status_code, 422)
+        self.assertIn("already inside this project", again.json()["detail"])
+
+    def test_a_missing_original_says_so(self):
+        self.assertEqual(self.attach(copy=False).status_code, 200)
+        self.original.rename(self.tmp / "moved")
+        response = self.client.post(f"/api/projects/{self.pid}/parts/{self.part_id}/import")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("attach it again", response.json()["detail"])
+
+    def test_refused_while_a_job_for_the_part_is_active(self):
+        jobs.create(self.project_dir, "motion", ["01_0"], part_id=self.part_id)
+        response = self.attach(copy=True)
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse((self.project_dir / workspace.PARTS_DIR).exists())
+        self.assertNotIn(self.part_id, self.client.get(
+            f"/api/projects/{self.pid}").json().get("workspaces", {}))
+
+
+class ImportIntoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.project_dir = self.tmp / "project"
+        self.project_dir.mkdir()
+        self.original = _plain_workspace(self.tmp / "ws")
+
+    def test_a_failed_copy_leaves_nothing_behind(self):
+        from unittest import mock
+
+        def half_copy(src, dst):
+            Path(dst).mkdir(parents=True)
+            (Path(dst) / "shots.json").write_text("[]", encoding="utf-8")
+            raise OSError("disk full")
+
+        with mock.patch.object(workspace.shutil, "copytree", side_effect=half_copy):
+            with self.assertRaises(OSError):
+                workspace.import_into(self.project_dir, "ch01-p1", self.original)
+        self.assertEqual(list((self.project_dir / "parts").iterdir()), [])
+
+    def test_a_relative_path_resolves_against_the_project_wherever_it_is(self):
+        stored = workspace.import_into(self.project_dir, "ch01-p1", self.original)
+        moved = self.tmp / "backup" / "project"
+        moved.parent.mkdir()
+        self.project_dir.rename(moved)
+        self.assertTrue((workspace.resolve(moved, stored) / "shots.json").exists())
+        self.assertEqual(workspace.resolve(moved, str(self.original)), self.original)
+
+    def test_a_part_id_cannot_name_a_folder_outside_parts(self):
+        self.assertEqual(workspace.folder_name("../../x"), "x")
+        self.assertEqual(workspace.folder_name(".."), "part")
+        stored = workspace.import_into(self.project_dir, "..\\..\\evil", self.original)
+        self.assertTrue((self.project_dir / stored).resolve().is_relative_to(
+            (self.project_dir / "parts").resolve()))
 
 
 if __name__ == "__main__":

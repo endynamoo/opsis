@@ -15,6 +15,10 @@ Reading is cheap and side-effect free; probing is cached by (path, mtime).
 from __future__ import annotations
 
 import json
+import os
+import re
+import secrets
+import shutil
 from pathlib import Path
 
 from .pipeline import segcut
@@ -157,10 +161,66 @@ def part_progress(folder: Path, part: dict | None = None) -> dict:
     }
 
 
+PARTS_DIR = "parts"
+_FOLDER_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class ImportRefused(ValueError):
+    """A workspace could not be copied into the project; the message says why."""
+
+
+def resolve(project_dir: Path, raw: str) -> Path:
+    """A stored workspace path as a real one.
+
+    A workspace the project owns is stored relative to the project folder
+    (`parts/ch01-p1`), so the project can move or be backed up whole; one attached
+    from elsewhere is stored absolute, as it always was.
+    """
+    path = Path(raw)
+    return path if path.is_absolute() else Path(project_dir) / path
+
+
 def workspace_for(project, part_id: str) -> Path | None:
     """The workspace attached to a part, if any."""
     raw = (project.data.get("workspaces") or {}).get(part_id)
     if not raw:
         return None
-    path = Path(raw)
+    path = resolve(project.dir, raw)
     return path if path.exists() else None
+
+
+def folder_name(part_id: str) -> str:
+    """A part id as a folder name inside `parts/`."""
+    return _FOLDER_NAME.sub("_", part_id).strip("._")[:80] or "part"
+
+
+def import_into(project_dir: Path, part_id: str, source: Path) -> str:
+    """Copy a workspace into `<project>/parts/<part>/`; return the path to store.
+
+    The source is only read, never moved or changed. The copy lands under a temporary
+    name and is renamed into place at the end, so a half-finished copy is never the
+    one a part points at.
+    """
+    source = Path(source).expanduser()
+    if not source.is_dir():
+        raise ImportRefused("that path is not a folder")
+    if not (source / "shots.json").exists():
+        raise ImportRefused("that folder has no shots.json — not a workspace")
+    source = source.resolve()
+    project_dir = Path(project_dir).resolve()
+    if source == project_dir or project_dir in source.parents:
+        raise ImportRefused("that workspace is already inside this project")
+    root = project_dir / PARTS_DIR
+    name = folder_name(part_id)
+    dest = root / name
+    if dest.exists():
+        raise ImportRefused(f"{PARTS_DIR}/{name} already exists in this project")
+    root.mkdir(parents=True, exist_ok=True)
+    staging = root / f".{name}.importing-{secrets.token_hex(4)}"
+    try:
+        shutil.copytree(source, staging)
+        os.replace(staging, dest)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return f"{PARTS_DIR}/{name}"
