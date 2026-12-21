@@ -49,6 +49,9 @@ function handlingLine(beat) {
   if (!beat.clip) return `no clip yet; needs ${wanted.toFixed(1)} s`;
   if (clip === null || clip === undefined) return `${wanted.toFixed(1)} s wanted`;
   const ratio = clip / wanted;
+  if (handling.kind === "freeze") {
+    return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; holds its last frame`;
+  }
   if (handling.kind === "fits" || ratio >= 0.95) {
     return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; fits`;
   }

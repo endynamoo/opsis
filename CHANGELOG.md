@@ -34,6 +34,11 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **The timeline's "fits / slowed / ping-pong" note now describes the clip the film will
+  use.** It was worked out from the first render of a beat even after you chose another
+  take, and it ignored `edits.json`. It now follows the current take (or the original clip
+  when that take's file is gone, as assembling does), applies a trim first, and shows a
+  handling set in `edits.json`, including "holds its last frame" for a freeze.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
