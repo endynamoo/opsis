@@ -76,10 +76,7 @@ CHILD_TIMEOUT_SECONDS = 6 * 3600
 
 
 def _cancelled(project_dir: Path, job_id: str) -> bool:
-    try:
-        return jobs.load(project_dir, job_id).get("state") == "cancelled"
-    except (FileNotFoundError, OSError, ValueError):
-        return False
+    return jobs.cancel_requested(project_dir, job_id)
 
 
 def _run_child(cmd: list[str], project_dir: Path, job: dict, log: Path) -> None:
@@ -603,11 +600,7 @@ def _continuity_shots(targets: list[str]) -> set[int] | None:
 
 
 def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
-    try:
-        state = jobs.load(project_dir, job_id).get("state")
-    except (FileNotFoundError, OSError, ValueError):
-        return
-    if state == "cancelled":
+    if jobs.cancel_requested(project_dir, job_id):
         raise jobs.Cancelled(f"job {job_id} was cancelled; stopping between beats")
 
 
