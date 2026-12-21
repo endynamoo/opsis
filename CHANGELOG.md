@@ -34,6 +34,13 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **A finished render can no longer be dropped, or wipe a beat's other takes, because
+  Windows briefly held `takes.json`.** While the app was reading the file, the worker
+  recording a new take could fail outright. If the read inside an update was the one
+  blocked, the file was treated as empty and every take of the part was overwritten.
+  Saving now waits out a short hold, and an update that cannot read the file stops
+  instead of saving over it. Two updates arriving at the same moment also no longer
+  crash on the lock between them.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.

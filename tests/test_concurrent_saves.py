@@ -84,5 +84,61 @@ class TakesLockTest(unittest.TestCase):
                 takes.add(self.ws, 1, 0, "m01_0.mp4")
 
 
+class TakesWindowsSharingTest(unittest.TestCase):
+    """Windows answers PermissionError while another process has the file open or is
+    deleting it. Each case below is a moment that crashed a writer or lost takes."""
+
+    def setUp(self):
+        self.ws = Path(tempfile.mkdtemp())
+
+    def test_a_lock_still_being_deleted_is_waited_for(self):
+        real_open = os.open
+        calls = []
+
+        def busy_once(path, flags, *args):
+            if str(path).endswith(takes.LOCK_NAME) and not calls:
+                calls.append(1)
+                raise PermissionError(13, "delete pending", str(path))
+            return real_open(path, flags, *args)
+
+        with mock.patch.object(takes.os, "open", side_effect=busy_once):
+            self.assertEqual(takes.add(self.ws, 1, 0, "m01_0.mp4"), 0)
+        self.assertEqual(calls, [1])
+
+    def test_save_retries_while_a_reader_holds_the_file(self):
+        real_replace = os.replace
+        calls = []
+
+        def held_once(src, dst):
+            calls.append(1)
+            if len(calls) == 1:
+                raise PermissionError(5, "access denied", str(dst))
+            return real_replace(src, dst)
+
+        with mock.patch.object(takes.os, "replace", side_effect=held_once), \
+                mock.patch.object(takes.time, "sleep"):
+            takes.add(self.ws, 1, 0, "m01_0.mp4")
+        self.assertEqual(len(takes.load(self.ws)["01_0"]["takes"]), 1)
+        self.assertEqual([p.name for p in self.ws.glob("*.tmp")], [])
+
+    def test_a_writer_that_cannot_read_never_saves_an_empty_file(self):
+        takes.add(self.ws, 1, 0, "m01_0.mp4")
+        takes.add(self.ws, 1, 0, "m01_0_t1.mp4")
+        real_read = Path.read_text
+
+        def unreadable(path, *args, **kwargs):
+            if path.name == takes.TAKES_NAME:
+                raise PermissionError(5, "access denied", str(path))
+            return real_read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", unreadable), \
+                mock.patch.object(takes.time, "sleep"):
+            with self.assertRaises(PermissionError):
+                takes.add(self.ws, 1, 0, "m01_0_t2.mp4")
+            self.assertEqual(takes.load(self.ws), {})        # a reader just gets nothing
+        self.assertEqual(len(takes.load(self.ws)["01_0"]["takes"]), 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()
