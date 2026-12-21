@@ -314,6 +314,23 @@ class MotionExecutorTest(unittest.TestCase):
                          transcode=lambda s, d: Path(d).write_bytes(b"x"))
         self.assertEqual(fake.submitted[0]["3"]["inputs"]["blocks_to_swap"], 12)
 
+    def test_each_beat_is_sized_against_the_model_cap_not_the_beat_before(self):
+        """A short beat first must not cap the longer beats after it.
+
+        The cap used to ratchet: beats wanting 3 s then 6 s rendered 49 frames each.
+        """
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        fake = FakeComfy(produced)
+        job = jobs.create(self.project_dir, "motion", ["01_0", "01_1"], part_id="ch01-p1")
+        wanted = {"01_0": 3.0, "01_1": 6.0}
+        with mock.patch.object(executors, "_wanted_seconds", return_value=wanted):
+            executors.motion(self.project_dir, job, self.cfg, client=fake,
+                             transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        frames = [g["10"]["inputs"]["num_frames"] for g in fake.submitted]
+        self.assertEqual(frames, [a14b.frames_for(3.0), a14b.frames_for(6.0)])
+        self.assertEqual(frames, [49, 97])
+
     def test_a_quant_swaps_both_model_files(self):
         produced = self.root / "produced.mp4"
         produced.write_bytes(b"x")
