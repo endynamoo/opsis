@@ -48,6 +48,12 @@ when that copy is stale.
   first beat wanted 3 s rendered every following beat at 3 s too (49 frames instead of up
   to 97). Each beat is now sized against the model's own limit. Regions rendered in one
   job before this fix may hold clips that are too short; re-render them.
+- **Regenerate now draws something new.** Without a seed named in the job, every motion
+  render of a beat used the same seed (42 plus the beat number) and every keyframe render
+  used 42, so regenerating with the same keyframe and wording redrew the same picture.
+  Each render now gets a fresh seed. A motion take records its seed so it can be repeated;
+  a keyframe job's seed is in its log. A seed of 0 is now honoured instead of being
+  treated as "none".
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
