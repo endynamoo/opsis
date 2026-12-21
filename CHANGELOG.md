@@ -34,6 +34,15 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **The last beat of a shot no longer takes the time of two.** Cutting a shot into beats
+  asked for one cut too many and threw the last away, so the extra cut fell mid-line and
+  the final beat ran long: a 30 s shot with three beats split 10 / 5 / 15.6 s instead of
+  about 10 / 10 / 10.6 s, and the long last beat was slowed or ping-ponged to fit. The
+  timeline shows the corrected lengths at once; clips rendered before this fix were made
+  for the old lengths, so re-render a beat to get a clip of the right length.
+- **A shot whose narration has not been rendered yet plans without ffmpeg.** A missing
+  WAV now means "no pauses, no length" straight away instead of running ffmpeg on a file
+  that is not there.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
