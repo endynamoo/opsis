@@ -176,21 +176,42 @@ class ServerTest(unittest.TestCase):
                                     data={"part_size": 0})
         self.assertEqual(response.status_code, 422)
 
-    def test_replan_refuses_when_part_has_artifacts(self):
+    def _attach(self, created, part):
+        folder = Path(tempfile.mkdtemp()) / "ws"
+        folder.mkdir()
+        (folder / "shots.json").write_text("[]", encoding="utf-8")
+        reply = self.client.post(f'/api/projects/{created["id"]}/workspaces',
+                                 data={"part_id": part["id"], "path": str(folder)})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        return str(folder.resolve())
+
+    def test_replan_refuses_when_a_part_has_a_workspace(self):
         created = self.client.post("/api/projects", data={
             "title": "Busy", "text": BOOK, "part_size": 1}).json()
         part = created["parts"][0]
-        workspace = (self.cfg.projects_dir / created["id"] / "chapters"
-                     / f'{part["chapter"]}_{part["from"]}-{part["to"]}')
-        (workspace / "frames").mkdir(parents=True)
-        (workspace / "frames" / "shot01_b0.png").write_bytes(b"x")
+        folder = self._attach(created, part)
 
         blocked = self.client.post(f'/api/projects/{created["id"]}/parts',
                                    data={"part_size": 2})
         self.assertEqual(blocked.status_code, 409)
+        self.assertIn(part["id"], blocked.json()["detail"])
 
         forced = self.client.post(f'/api/projects/{created["id"]}/parts',
                                   data={"part_size": 2, "force": "true"})
+        self.assertEqual(forced.status_code, 200, forced.text)
+        same = next(p for p in forced.json()["parts"]
+                    if (p["chapter"], p["from"], p["to"])
+                    == (part["chapter"], part["from"], part["to"]))
+        self.assertEqual(forced.json()["workspaces"], {same["id"]: folder})
+
+    def test_resegment_refuses_when_a_part_has_a_workspace(self):
+        created = self.client.post("/api/projects", data={"title": "Busy2", "text": BOOK}).json()
+        self._attach(created, created["parts"][0])
+        blocked = self.client.post(f'/api/projects/{created["id"]}/segment',
+                                   data={"heading_regex": ""})
+        self.assertEqual(blocked.status_code, 409)
+        forced = self.client.post(f'/api/projects/{created["id"]}/segment',
+                                  data={"heading_regex": "", "force": "true"})
         self.assertEqual(forced.status_code, 200, forced.text)
 
     # -- segment -----------------------------------------------------
@@ -200,6 +221,14 @@ class ServerTest(unittest.TestCase):
                                     data={"heading_regex": "", "part_size": 2})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["chapter_count"], 3)
+
+    def test_a_gutenberg_book_starts_at_the_book_not_the_licence(self):
+        from tests.test_ingest import GUTENBERG
+        created = self.client.post("/api/projects", data={
+            "title": "Faraday", "text": GUTENBERG}).json()
+        text = self.client.get(f'/api/projects/{created["id"]}/text').json()["text"]
+        self.assertTrue(text.startswith("Produced by a volunteer."))
+        self.assertNotIn("anyone anywhere", text)
 
     # -- delete ------------------------------------------------------
     def test_delete_then_404(self):

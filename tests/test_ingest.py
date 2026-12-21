@@ -57,6 +57,56 @@ def _make_epub(path: Path) -> None:
         archive.writestr("OEBPS/c2.xhtml", page.format("Second chapter opens the argument."))
 
 
+GUTENBERG = """The Project Gutenberg eBook, Experimental Researches in Electricity,
+Volume 1, by Michael Faraday
+
+This eBook is for the use of anyone anywhere at no cost and with
+almost no restrictions whatsoever.
+
+Title: Experimental Researches in Electricity, Volume 1
+
+***START OF THE PROJECT GUTENBERG EBOOK EXPERIMENTAL RESEARCHES IN
+ELECTRICITY***
+
+Produced by a volunteer.
+
+1. The power which electricity of tension possesses of causing an opposite
+electrical state in its vicinity has been expressed by the general term Induction.
+
+2. It is with this meaning that I purpose using it in the present paper.
+
+End of the Project Gutenberg EBook of Experimental Researches in Electricity
+
+***END OF THE PROJECT GUTENBERG EBOOK EXPERIMENTAL RESEARCHES IN ELECTRICITY***
+
+Section 1. General Terms of Use and Redistributing Project Gutenberg-tm electronic works
+"""
+
+
+class GutenbergTest(unittest.TestCase):
+    def test_only_the_book_between_the_markers_is_kept(self):
+        text = ingest.strip_gutenberg(GUTENBERG)
+        self.assertTrue(text.startswith("Produced by a volunteer."))
+        self.assertIn("1. The power which electricity of tension", text)
+        self.assertTrue(text.endswith("in the present paper."))
+        for boilerplate in ("anyone anywhere", "Title:", "START OF", "END OF",
+                            "End of the Project Gutenberg", "Terms of Use"):
+            self.assertNotIn(boilerplate, text)
+
+    def test_text_without_markers_is_unchanged(self):
+        plain = "CHAPTER I\n\nIt was a dark night. Project Gutenberg is mentioned here."
+        self.assertEqual(ingest.strip_gutenberg(plain), plain)
+
+    def test_a_start_marker_without_its_closing_stars_takes_nothing(self):
+        broken = "*** START OF THE PROJECT GUTENBERG EBOOK THE BOOK\n\nThe book.\n\n*** END"
+        self.assertEqual(ingest.strip_gutenberg(broken), broken)
+
+    def test_the_older_this_marker_and_no_end_marker(self):
+        text = ("Header.\n\n*** START OF THIS PROJECT GUTENBERG EBOOK A TALE ***\n\n"
+                "It was the best of times.")
+        self.assertEqual(ingest.strip_gutenberg(text), "It was the best of times.")
+
+
 class ExtractTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())

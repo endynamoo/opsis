@@ -103,6 +103,52 @@ class JobStoreTest(unittest.TestCase):
         project_dir, _job = claimed
         self.assertTrue(str(project_dir).endswith("proj-b"))
 
+    def test_claim_any_takes_the_oldest_job_not_the_first_project_by_name(self):
+        """proj-z's job is older, so it runs before proj-a's newer one."""
+        root = Path(tempfile.mkdtemp())
+        early, late = root / "proj-a", root / "proj-z"
+        for project_dir in (early, late):
+            project_dir.mkdir()
+            (project_dir / "project.json").write_text("{}", encoding="utf-8")
+        older = jobs.create(late, "motion", ["01_0"])
+        newer = jobs.create(early, "motion", ["01_0"])
+        self.assertLess(older["created_ns"], newer["created_ns"])
+        project_dir, job = jobs.claim_any(root, "worker")
+        self.assertEqual(job["id"], older["id"])
+        self.assertTrue(str(project_dir).endswith("proj-z"))
+        project_dir, job = jobs.claim_any(root, "worker")
+        self.assertEqual(job["id"], newer["id"])
+
+    def test_a_cancel_between_the_reread_and_the_running_write_still_wins(self):
+        """The claim re-reads 'queued', a cancel lands, then the claim writes 'running'."""
+        from unittest import mock
+
+        job = jobs.create(self.dir, "motion", ["01_0"])
+        real_write = jobs._write
+
+        def write_after_a_cancel(project_dir, record):
+            if record.get("state") == "running" and not getattr(write_after_a_cancel, "done", False):
+                write_after_a_cancel.done = True
+                jobs.cancel(project_dir, record["id"])
+            real_write(project_dir, record)
+
+        with mock.patch.object(jobs, "_write", side_effect=write_after_a_cancel):
+            self.assertIsNone(jobs.claim(self.dir, "worker"))
+        self.assertEqual(jobs.load(self.dir, job["id"])["state"], "cancelled")
+        self.assertFalse((self.dir / "jobs" / f"{job['id']}.claim").exists())
+
+    def test_a_cancelled_job_is_never_claimed(self):
+        job = jobs.create(self.dir, "motion", ["01_0"])
+        jobs.cancel(self.dir, job["id"])
+        self.assertIsNone(jobs.claim(self.dir, "worker"))
+        self.assertTrue(jobs.cancel_requested(self.dir, job["id"]))
+
+    def test_cancelling_a_finished_job_changes_nothing(self):
+        job = jobs.create(self.dir, "motion", ["01_0"])
+        jobs.finish(self.dir, job, "done", "ok")
+        self.assertEqual(jobs.cancel(self.dir, job["id"])["state"], "done")
+        self.assertFalse(jobs.cancel_requested(self.dir, job["id"]))
+
     def test_claim_any_with_nothing_queued(self):
         self.assertIsNone(jobs.claim_any(self.dir.parent, "worker"))
 

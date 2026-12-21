@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opsis — simple mode D: the refined board</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#141821; --panel2:#1a1f29; --line:#232a36; --line2:#2e3746;
+    --ink:#e9ecf2; --dim:#8f97a5; --dim2:#6b7482;
+    --acc:#8fb7ff; --ok:#7fe0a8; --warn:#ffb86b; --bad:#ff8a8a;
+    --r:9px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{margin:0;overflow:hidden;background:var(--bg);color:var(--ink);
+    font:12.5px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button,input{font:inherit;color:inherit}
+  h1,p{margin:0}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#242b37;border-radius:6px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------------------------------------------------------------- screens */
+  .screen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg)}
+  .screen.on{display:flex;animation:in .16s cubic-bezier(.22,.8,.3,1)}
+  @keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+  /* ----------------------------------------------------------------- chrome */
+  .hd{flex:0 0 56px;display:flex;align-items:center;gap:12px;padding:0 20px;
+    border-bottom:1px solid var(--line);background:#111620;min-width:0}
+  .who{flex:1 1 auto;min-width:0;display:grid;gap:1px}
+  .hd h1{font-size:14px;font-weight:650;letter-spacing:.005em;line-height:1.3;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hd .who p{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .back{flex:0 0 auto;width:28px;height:28px;display:grid;place-items:center;padding:0 0 3px;
+    background:none;border:1px solid transparent;border-radius:7px;color:var(--dim);
+    font-size:20px;line-height:1;cursor:pointer}
+  .back:hover{color:var(--ink);border-color:var(--line);background:#141a23}
+  .back:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+
+  .stat{flex:0 0 auto;display:flex;align-items:baseline;gap:7px;font-size:11.5px;
+    color:var(--dim);font-variant-numeric:tabular-nums}
+  .stat b{color:var(--ink);font-weight:600;font-size:12.5px}
+  .stat .d{width:5px;height:5px;border-radius:50%;background:var(--ok);align-self:center}
+
+  .primary{flex:0 0 auto;display:inline-flex;align-items:center;gap:9px;height:34px;
+    padding:0 13px 0 15px;background:var(--acc);border:1px solid var(--acc);
+    border-radius:8px;color:#0b1220;font-size:12.5px;font-weight:600;
+    letter-spacing:.005em;white-space:nowrap;cursor:pointer;transition:background .12s}
+  .primary:hover{background:#a6c7ff;border-color:#a6c7ff}
+  .primary:active{transform:translateY(1px)}
+  .primary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .primary:disabled{opacity:.45;cursor:default}
+  .primary .kbd,.ghost .kbd{border:1px solid currentColor;opacity:.55;border-radius:4px;
+    padding:0 4px;font-size:10px;font-weight:600;line-height:15px}
+  .ghost{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:32px;
+    padding:0 12px;background:none;border:1px solid var(--line);border-radius:7px;
+    color:var(--dim);font-size:12px;cursor:pointer}
+  .ghost:hover{color:var(--ink);border-color:var(--line2);background:#141a23}
+  .ghost:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+  /* ------------------------------------------------------------- the door */
+  .door{position:fixed;left:20px;bottom:13px;z-index:40;display:inline-flex;
+    align-items:center;gap:7px;height:24px;padding:0 9px;border:1px solid var(--line);
+    border-radius:6px;background:#121821ee;color:var(--dim2);font-size:11px;cursor:pointer}
+  .door svg{opacity:.8;flex:0 0 auto}
+  .door:hover{color:var(--ink);border-color:var(--line2)}
+  .door:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  .door .p{color:var(--dim2);font-variant-numeric:tabular-nums}
+
+  /* ---------------------------------------------------------------- 1 · drop */
+  .drop{padding:22px}
+  .dz{position:relative;flex:1;width:100%;padding:0;display:flex;align-items:center;
+    justify-content:center;border:1px dashed #2f3948;border-radius:16px;cursor:pointer;
+    background:radial-gradient(720px 430px at 50% 44%,#151b25 0%,#0f1115 74%);
+    transition:border-color .15s,background .15s;text-align:center}
+  .dz:hover,.dz.hot{border-color:#45536b;
+    background:radial-gradient(720px 430px at 50% 44%,#17202c 0%,#10141a 74%)}
+  .dz:focus-visible{outline:2px solid var(--acc);outline-offset:-4px}
+  .dz .brand{position:absolute;left:24px;top:20px;font-size:11.5px;font-weight:600;
+    color:var(--dim2);letter-spacing:.02em}
+  .dz .brand .mk{color:var(--acc);margin-right:6px;font-weight:500}
+  .dz-in{display:grid;justify-items:center;max-width:560px}
+  .dz-in .ic{color:var(--acc);opacity:.7;margin-bottom:24px}
+  .dz-h{font-size:34px;font-weight:600;letter-spacing:-.015em;line-height:1.1}
+  .dz-s{margin-top:12px;font-size:12.5px;color:var(--dim);letter-spacing:.01em}
+  .dz-c{margin-top:20px;font-size:11.5px;color:var(--dim2)}
+  .rd{display:none;justify-items:center;max-width:420px;width:60vw}
+  .dz.reading .rd{display:grid}
+  .dz.reading .dz-in{display:none}
+  .rd-t{font-size:26px;font-weight:600;letter-spacing:-.01em}
+  .rd-s{margin-top:6px;font-size:11.5px;color:var(--dim)}
+  .track{display:block;width:100%;height:2px;margin:26px 0 12px;border-radius:2px;
+    background:var(--line);overflow:hidden}
+  .track i{display:block;height:100%;width:0;background:var(--acc)}
+  .dz.reading .track i{animation:grow 1.5s linear forwards}
+  @keyframes grow{from{width:0}to{width:100%}}
+  .rd-c{font-size:11px;color:var(--dim2);font-variant-numeric:tabular-nums}
+
+  /* -------------------------------------------------------------- 2-4 · ask */
+  .ask{background:radial-gradient(900px 560px at 50% 0%,#131a24 0%,#0f1115 70%)}
+  .askhd{flex:0 0 54px;display:flex;align-items:center;gap:12px;padding:0 32px;
+    border-bottom:1px solid var(--line)}
+  .brand{font-size:11.5px;font-weight:600;color:var(--dim2);letter-spacing:.02em}
+  .brand .mk{color:var(--acc);margin-right:6px;font-weight:500}
+  .steps{margin-left:auto;display:flex;gap:5px}
+  .steps i{width:16px;height:2px;border-radius:2px;background:#252c38}
+  .steps i.on{background:var(--acc)}
+  .stepn{font-size:10.5px;color:var(--dim2);font-variant-numeric:tabular-nums;
+    min-width:32px;text-align:right}
+
+  .askwrap{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;
+    padding:0 56px;overflow:auto}
+  .askwrap>.in{width:100%;max-width:1020px;margin:0 auto}
+  .kicker{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim2)}
+  .q{font-size:27px;font-weight:600;letter-spacing:-.018em;margin-top:11px;line-height:1.15}
+  .qsub{margin-top:8px;font-size:12.5px;color:var(--dim);max-width:680px}
+
+  .opts{display:grid;gap:10px;margin-top:24px}
+  .opts.c6{grid-template-columns:repeat(3,1fr)}
+  .opts.c4{grid-template-columns:repeat(2,1fr)}
+  .opt{position:relative;display:grid;gap:5px;padding:12px 14px;text-align:left;
+    border:1px solid var(--line);border-radius:var(--r);cursor:pointer;
+    background:linear-gradient(180deg,#161b24 0%,#12161d 100%);
+    transition:border-color .13s,background .13s}
+  .opt:hover{border-color:var(--line2);background:linear-gradient(180deg,#18202b,#131820)}
+  .opt:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .opt[aria-pressed="true"]{border-color:#42587e;background:#18202e;
+    box-shadow:inset 0 0 0 1px #8fb7ff44}
+  .opt .t{font-size:13px;font-weight:600;letter-spacing:.002em;padding-right:20px}
+  .opt .s{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .opt .e{font-size:10.5px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .opt .bar{height:2px;border-radius:2px;background:#20262f;overflow:hidden;margin-top:3px}
+  .opt .bar i{display:block;height:100%;background:#4d7f63}
+  .opt .tick{position:absolute;right:12px;top:12px;font-size:11px;color:var(--acc);
+    opacity:0;transition:opacity .12s}
+  .opt[aria-pressed="true"] .tick{opacity:1}
+
+  .from{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:11.5px;
+    color:var(--dim2)}
+  .from input{width:76px;height:28px;padding:0 9px;border-radius:7px;
+    border:1px solid var(--line);background:#12161d;color:var(--ink);
+    font-variant-numeric:tabular-nums}
+  .from input:focus{outline:2px solid var(--acc);outline-offset:1px;border-color:transparent}
+
+  .askfoot{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:14px 56px 22px}
+  .askfoot .cost{flex:1;font-size:11.5px;color:var(--dim2);font-variant-numeric:tabular-nums}
+
+  .plan{margin-top:22px;border:1px solid var(--line);border-radius:11px;
+    background:linear-gradient(180deg,#141b25,#11151c);overflow:hidden}
+  .plan .row{display:grid;grid-template-columns:104px 1fr;gap:16px;padding:10px 16px;
+    border-top:1px solid #1c222d;font-size:12px}
+  .plan .row:first-child{border-top:0}
+  .plan .k{color:var(--dim2);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;
+    padding-top:2px}
+  .plan .v{color:#cdd4df}
+  .plan .v b{color:var(--ink);font-weight:600}
+
+  /* ---------------------------------------------------------------- 5 · board */
+  .strip{flex:0 0 48px;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;
+    padding:9px 20px 0;border-bottom:1px solid var(--line);background:#111620}
+  .seg{position:relative;display:grid;gap:3px;align-content:start;padding:0 0 9px;
+    border:0;background:none;text-align:left;cursor:pointer;min-width:0}
+  .seg:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+  .seg .sn{font-size:11.5px;font-weight:600;color:var(--dim);white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .seg .sn em{font-style:normal;color:var(--dim2);font-weight:500;margin-left:5px;
+    font-variant-numeric:tabular-nums}
+  .seg .sbar{height:2px;border-radius:2px;background:#20262f;overflow:hidden}
+  .seg .sbar i{display:block;height:100%;background:#3d6a55}
+  .seg:hover .sn{color:var(--ink)}
+  .seg[aria-current="true"] .sn{color:#fff}
+  .seg[aria-current="true"] .sbar{background:#39424f}
+  .seg[aria-current="true"] .sbar i{background:var(--acc)}
+  .seg[aria-current="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;
+    height:1px;background:var(--acc)}
+
+  .bhead{flex:0 0 34px;display:flex;align-items:center;gap:10px;padding:0 20px;
+    font-size:11.5px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .bhead .bn{color:var(--ink);font-weight:600;font-size:12px}
+  .bhead .pager{margin-left:auto;display:flex;gap:4px}
+  .pgbtn{width:24px;height:22px;display:grid;place-items:center;padding:0 0 2px;
+    border:1px solid var(--line);border-radius:6px;background:#141a23;color:var(--dim);
+    font-size:14px;line-height:1;cursor:pointer}
+  .pgbtn:hover{color:var(--ink);border-color:var(--line2)}
+  .pgbtn:disabled{opacity:.35;cursor:default}
+  .jump{border:0;background:none;color:var(--dim);font-size:11px;cursor:pointer;
+    padding:2px 4px;border-radius:4px}
+  .jump:hover{color:var(--acc)}
+  .jump:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+
+  .bd{flex:1;min-height:0;overflow:auto;padding:12px 20px 40px}
+  .grid{position:relative;display:grid;grid-template-columns:repeat(4,1fr);
+    grid-auto-rows:168px;gap:11px}
+
+  .tile{position:relative;display:flex;flex-direction:column;padding:12px 14px 10px 17px;
+    text-align:left;overflow:hidden;cursor:pointer;border:1px solid var(--line);
+    border-radius:var(--r);background:linear-gradient(180deg,#161b24 0%,#12161d 100%);
+    transition:border-color .13s,transform .13s,box-shadow .13s}
+  .tile:hover{border-color:var(--line2);transform:translateY(-1px);box-shadow:0 8px 20px -12px #000}
+  .tile:active{transform:none}
+  .tile:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .tile::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    background:linear-gradient(158deg,rgba(255,255,255,.035),rgba(255,255,255,0) 40%)}
+
+  .tile .edge{position:absolute;left:0;top:0;bottom:0;width:3px;background:#2c3442;
+    border-radius:9px 0 0 9px}
+  .tile.ready .edge{background:var(--ok)}
+  .tile.work .edge{background:var(--warn);animation:breathe 1.9s ease-in-out infinite}
+  .tile.part .edge{background:linear-gradient(180deg,#2c3442 0 calc(100% - var(--p)),
+    #b08248 calc(100% - var(--p)) 100%)}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.4}}
+
+  .tile .num{display:flex;align-items:baseline;gap:6px;font-size:28px;font-weight:600;
+    line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .tile .num i{font-style:normal;font-size:10.5px;font-weight:500;letter-spacing:.02em;
+    color:var(--dim2)}
+  .tile .ex{flex:1;margin-top:9px;font-size:11.5px;line-height:1.4;color:var(--dim);
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .tile .mt{margin-top:auto;padding-top:8px;border-top:1px solid #1d232e;display:flex;
+    align-items:baseline;gap:8px;font-size:10.5px;color:var(--dim2);
+    font-variant-numeric:tabular-nums}
+  .tile .mt .sh{margin-left:auto}
+  .tile.ready .mt .sh{color:#74b795}
+  .tile.work .mt .sh{color:#d7a469}
+  .tile.part .mt .sh{color:#b08248}
+
+  /* ---------------------------------------------------------------- 6 · words */
+  .beats{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:100px;
+    align-content:start;gap:9px}
+  .beat{position:relative;display:flex;flex-direction:column;gap:6px;min-height:0;
+    padding:9px 11px 9px 13px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--r);overflow:hidden}
+  .beat .bh{display:flex;align-items:baseline;gap:7px;
+    font:10px/1 ui-monospace,Consolas,monospace;color:var(--dim2);letter-spacing:.05em}
+  .beat .sh{margin-left:auto;font-size:9.5px;color:var(--acc);opacity:.85}
+  .beat p{font-size:11.5px;line-height:1.4;color:#cdd4df;
+    display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  .beat.newshot{border-left:2px solid #3c5b86}
+  .beat.newshot .bh{color:#8ea3c2}
+
+  /* ------------------------------------------------------------- 7 · pictures */
+  .pics{flex:1;min-height:0;display:grid;grid-template-columns:1fr 272px;gap:14px;
+    padding:14px 20px 40px}
+  .pcard{display:flex;flex-direction:column;gap:11px;min-height:0}
+  .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  .frame{position:relative;height:100%;aspect-ratio:16/9;max-width:100%;overflow:hidden;
+    border:1px solid var(--line);border-radius:11px;background:#07090c}
+  .frame .st{position:absolute;inset:0}
+  .frame .gr{position:absolute;inset:0;opacity:.4;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.045) 0 1px,rgba(0,0,0,0) 1px 3px)}
+  .frame .vg{position:absolute;inset:0;
+    background:radial-gradient(120% 100% at 50% 44%,rgba(0,0,0,0) 40%,rgba(0,0,0,.62) 100%)}
+  .frame .cap{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:baseline;
+    gap:10px;padding:28px 14px 11px;font-size:11px;color:var(--dim);
+    background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.78) 70%)}
+  .frame .cap b{color:var(--ink);font-weight:600}
+  .frame .cap i{font-style:normal;margin-left:auto;font-variant-numeric:tabular-nums}
+
+  .takes2{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+  .tk{position:relative;height:66px;padding:0;overflow:hidden;cursor:pointer;
+    border:1px solid var(--line);border-radius:7px;background:#0b0e13}
+  .tk:hover{border-color:var(--line2)}
+  .tk:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .tk[aria-pressed="true"]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+  .tk .st{position:absolute;inset:0}
+  .tk .gr{position:absolute;inset:0;opacity:.34;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.045) 0 1px,rgba(0,0,0,0) 1px 3px)}
+  .tk .lb{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:baseline;
+    gap:7px;padding:16px 8px 5px;font-size:10px;color:var(--dim);
+    background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.85) 70%)}
+  .tk .lb b{font-weight:600;color:var(--ink)}
+  .tk .lb i{font-style:normal;margin-left:auto}
+  .tk[aria-pressed="true"] .lb i{color:var(--acc)}
+  .tk.empty{background:repeating-linear-gradient(45deg,#141a22 0 7px,#10151b 7px 14px)}
+  .tk.empty .mid{position:absolute;inset:0;display:grid;place-items:center;
+    font-size:10.5px;color:var(--dim2)}
+  .tk.rendering{border-color:#3c3123}
+
+  .s1{background:
+    radial-gradient(13% 25% at 31% 34%,#f2b878 0%,#a4632f 38%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 62%,#030508 62% 65%,#090c10 65% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 57%,#05080c 57% 58.6%,rgba(0,0,0,0) 58.6%),
+    radial-gradient(52% 56% at 42% 36%,#2a1d13 0%,rgba(0,0,0,0) 78%),
+    linear-gradient(104deg,#1b1611 0%,#0a0c10 54%,#121821 100%)}
+  .s2{background:
+    radial-gradient(16% 40% at 14% 40%,#cfe2f7 0%,#6d8dad 40%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 68%,#04060a 68% 71%,#090c11 71% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 30%,#070b10 30% 31.5%,rgba(0,0,0,0) 31.5%),
+    radial-gradient(48% 52% at 26% 42%,#1c2b3a 0%,rgba(0,0,0,0) 80%),
+    linear-gradient(118deg,#0a0d12 0%,#101721 58%,#0b0f15 100%)}
+  .s3{background:
+    radial-gradient(22% 30% at 66% 36%,#9fb6cf 0%,#4a6480 42%,rgba(0,0,0,0) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 0 74%,#05080c 74% 77%,#0a0e13 77% 100%),
+    linear-gradient(90deg,rgba(0,0,0,0) 0 44%,#060a0f 44% 45.4%,rgba(0,0,0,0) 45.4%),
+    radial-gradient(50% 60% at 58% 40%,#1b2733 0%,rgba(0,0,0,0) 80%),
+    linear-gradient(96deg,#0b0f14 0%,#131b25 52%,#0a0e13 100%)}
+
+  .rail{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);
+    border-radius:9px;background:var(--panel);overflow:hidden}
+  .rh{flex:0 0 auto;padding:9px 12px;border-bottom:1px solid var(--line);
+    font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim2)}
+  .rl{flex:1;min-height:0;overflow:auto;padding:5px}
+  .srow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:baseline;
+    width:100%;padding:7px 8px;border:0;background:none;border-radius:6px;
+    text-align:left;font-size:11.5px;color:var(--dim);cursor:pointer}
+  .srow:hover{background:#1a2029}
+  .srow:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+  .srow[aria-current="true"]{background:#1d2735;color:var(--ink)}
+  .srow .n{font-size:10.5px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .srow .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .srow .d{font-size:10px;color:var(--dim2);font-variant-numeric:tabular-nums}
+
+  /* ----------------------------------------------------------------- 8 · film */
+  .filmwrap{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;
+    padding:14px 20px 40px}
+  .stagebox{flex:1;min-height:0;display:flex;justify-content:center}
+  .filmwrap .frame{height:100%;aspect-ratio:16/9}
+  .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:72px;height:72px;border:0;border-radius:50%;padding:0;display:grid;
+    place-items:center;background:var(--acc);color:#0a0f18;font-size:24px;
+    cursor:pointer;box-shadow:0 12px 34px -10px rgba(0,0,0,.8);
+    transition:transform .12s,background .12s}
+  .play:hover{background:#a8c8ff;transform:translate(-50%,-50%) scale(1.03)}
+  .play:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .tc{position:absolute;right:12px;bottom:12px;padding:3px 7px;border-radius:5px;
+    background:#000000b0;font:11px/1.2 ui-monospace,Consolas,monospace;color:#cfd7e3}
+  .frame .bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:#ffffff14}
+  .frame .bar i{display:block;height:100%;width:0;background:var(--acc)}
+  .fm{flex:0 0 auto;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--dim);
+    font-variant-numeric:tabular-nums}
+  .fm b{color:var(--ink);font-weight:600}
+  .fm .sep{color:var(--dim2)}
+  .fm .w{margin-left:auto;display:flex;align-items:center;gap:6px;color:#c9a06a}
+  .fm .w .d{width:5px;height:5px;border-radius:50%;background:var(--warn)}
+  .fm .w.ok{color:#74b795}
+  .fm .w.ok .d{background:var(--ok)}
+
+  /* --------------------------------------------------------------- 9 · repair */
+  .rep{flex:1;min-height:0;display:grid;grid-template-columns:556px 1fr;gap:14px;
+    padding:12px 20px 14px}
+  .scenes{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);
+    border-radius:9px;background:var(--panel);overflow:hidden}
+  .scenes .rh{display:flex;align-items:baseline;gap:8px}
+  .scenes .rh b{color:var(--ink);font-size:11px;letter-spacing:0;text-transform:none;
+    font-weight:600}
+  .scenes .rh span{margin-left:auto;color:var(--dim2);text-transform:none;letter-spacing:0}
+  .slist{flex:1;min-height:0;overflow:auto;padding:4px}
+  .sc{display:grid;grid-template-columns:25px minmax(0,1fr) 40px 52px 104px;gap:8px;
+    align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer;
+    border:1px solid transparent}
+  .sc:hover{background:#181e27}
+  .sc[aria-current="true"]{background:#1c2532;border-color:#2b3646}
+  .sc:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
+  .sc .sn{font-size:10.5px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .sc .st2{font-size:11.5px;color:#c7cedb;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .sc .sd{font-size:10px;color:var(--dim2);text-align:right;
+    font-variant-numeric:tabular-nums}
+  .sc .stk{font-size:10px;color:var(--dim2);font-variant-numeric:tabular-nums}
+  .sc.gap .stk{color:#c9a06a}
+  .sc .sa{display:flex;gap:5px;justify-content:flex-end}
+  .mini{height:22px;padding:0 8px;border:1px solid var(--line);border-radius:5px;
+    background:#141a23;color:var(--dim);font-size:10.5px;cursor:pointer}
+  .mini:hover{color:var(--ink);border-color:var(--line2)}
+  .mini:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .sc.gap .mini{color:#d7a469;border-color:#3c3123;background:#1b1711}
+  .mini.rendering{color:#d7a469;border-color:#3c3123;background:#1b1711}
+  .mini.watch{color:#9fb2cc}
+
+  .rside{display:flex;flex-direction:column;gap:11px;min-height:0;overflow:auto;
+    padding-right:2px}
+  .rside .frame{height:216px;width:100%;flex:0 0 auto;aspect-ratio:auto}
+  .rhead{display:flex;align-items:baseline;gap:9px;font-size:11.5px;color:var(--dim)}
+  .rhead b{color:var(--ink);font-weight:600;font-size:12.5px;flex:0 0 auto}
+  .rhead span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rhead i{font-style:normal;margin-left:auto;font-variant-numeric:tabular-nums;
+    color:var(--dim2);flex:0 0 auto}
+  .rbeats{display:grid;gap:5px;font-size:11.5px;color:#c7cedb}
+  .rbeats>div{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start}
+  .rbeats>div>div{min-width:0}
+  .rbeats span{font:10px/1.5 ui-monospace,Consolas,monospace;color:var(--dim2)}
+  .rfoot{display:flex;align-items:center;gap:8px;padding-top:2px}
+  .rfoot .ghost{height:30px;font-size:11.5px}
+  .rfoot .gap{margin-left:auto;font-size:10.5px;color:var(--dim2)}
+</style>
+</head>
+<body>
+<main id="app">
+
+  <!-- ============================================================ 1 · drop -->
+  <section class="screen drop on" id="s-drop">
+    <button class="dz" id="dz" type="button" aria-label="Drop a book, or click to choose a file">
+      <span class="brand"><span class="mk">ὄ</span>Opsis</span>
+
+      <span class="dz-in">
+        <span class="ic">
+          <svg width="48" height="38" viewBox="0 0 48 38" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="46" height="36" rx="5" stroke="currentColor" stroke-width="1.3"/>
+            <path d="M12 1v36M36 1v36" stroke="currentColor" stroke-width="1.3" opacity=".45"/>
+            <path d="M5 9h4M5 19h4M5 29h4M39 9h4M39 19h4M39 29h4"
+              stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".6"/>
+          </svg>
+        </span>
+        <span class="dz-h">Drop a book</span>
+        <span class="dz-s">PDF · EPUB · DOCX · scans · text · a link</span>
+        <span class="dz-c">or click to choose</span>
+      </span>
+
+      <span class="rd" aria-live="polite">
+        <span class="rd-t">Faraday Researches</span>
+        <span class="rd-s">Michael Faraday · 412 pages</span>
+        <span class="track"><i></i></span>
+        <span class="rd-c" id="dz-count">reading page 12 of 412</span>
+      </span>
+    </button>
+  </section>
+
+  <!-- ========================================================= 2 · chapter -->
+  <section class="screen ask" id="s-chapter">
+    <header class="askhd">
+      <span class="brand"><span class="mk">ὄ</span>Opsis</span>
+      <span class="steps"><i class="on"></i><i></i><i></i></span>
+      <span class="stepn">1 of 3</span>
+    </header>
+
+    <div class="askwrap"><div class="in">
+      <p class="kicker">Faraday Researches · 191 parts · 6 chapters</p>
+      <h1 class="q">Which chapter?</h1>
+      <p class="qsub">Parts are grouped by chapter, so 191 never appear at once. The board opens
+        where the work is.</p>
+      <div class="opts c6" id="ch-opts"></div>
+    </div></div>
+
+    <footer class="askfoot">
+      <button class="ghost" type="button" data-to="drop">Back <span class="kbd">Esc</span></button>
+      <span class="cost" id="ch-cost"></span>
+      <button class="primary" type="button" id="ch-next">Continue <span class="kbd">↵</span></button>
+    </footer>
+  </section>
+
+  <!-- =========================================================== 3 · range -->
+  <section class="screen ask" id="s-range">
+    <header class="askhd">
+      <span class="brand"><span class="mk">ὄ</span>Opsis</span>
+      <span class="steps"><i class="on"></i><i class="on"></i><i></i></span>
+      <span class="stepn">2 of 3</span>
+    </header>
+
+    <div class="askwrap"><div class="in">
+      <p class="kicker" id="rg-kicker">V. Animal Electricity. · 154 parts</p>
+      <h1 class="q">Where should the board open?</h1>
+      <p class="qsub">This is the only place the book's size is shown as a number. A part is 13
+        paragraphs; the board shows parts, not the book.</p>
+      <div class="opts c4" id="rg-opts"></div>
+
+      <p class="from">
+        or start at part
+        <input id="from" type="number" min="1" max="191" step="1" value="60" inputmode="numeric">
+        <span id="from-note">the first part here with no film</span>
+      </p>
+    </div></div>
+
+    <footer class="askfoot">
+      <button class="ghost" type="button" data-to="chapter">Back <span class="kbd">Esc</span></button>
+      <span class="cost" id="rg-cost"></span>
+      <button class="primary" type="button" id="rg-next">Continue <span class="kbd">↵</span></button>
+    </footer>
+  </section>
+
+  <!-- ============================================================== 4 · go -->
+  <section class="screen ask" id="s-go">
+    <header class="askhd">
+      <span class="brand"><span class="mk">ὄ</span>Opsis</span>
+      <span class="steps"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+      <span class="stepn">3 of 3</span>
+    </header>
+
+    <div class="askwrap"><div class="in">
+      <p class="kicker">Ready</p>
+      <h1 class="q">Nothing renders yet.</h1>
+      <p class="qsub">The go button opens the board on the range below. Nothing is queued on the
+        GPU until a part says so.</p>
+
+      <div class="plan">
+        <div class="row"><span class="k">Book</span><span class="v">Faraday Researches · Michael Faraday · <b>412 pages</b></span></div>
+        <div class="row"><span class="k">Chapter</span><span class="v" id="go-chapter">V. Animal Electricity.</span></div>
+        <div class="row"><span class="k">Range</span><span class="v" id="go-range">parts 60–64</span></div>
+        <div class="row"><span class="k">First part</span><span class="v" id="go-first">60 · 183. On the absolute quantity…</span></div>
+        <div class="row"><span class="k">Film</span><span class="v" id="go-film">5 parts · 110 shots · 2,060 s</span></div>
+        <div class="row"><span class="k">Renders</span><span class="v" id="go-render">about 15 hours on the worker, if you ask for every take</span></div>
+      </div>
+    </div></div>
+
+    <footer class="askfoot">
+      <button class="ghost" type="button" data-to="range">Back <span class="kbd">Esc</span></button>
+      <span class="cost">Esc goes back one question. The book stays on disk.</span>
+      <button class="primary" type="button" id="go-next">Go <span class="kbd">↵</span></button>
+    </footer>
+  </section>
+
+  <!-- =========================================================== 5 · board -->
+  <section class="screen" id="s-board">
+    <header class="hd">
+      <button class="back" type="button" data-to="drop" title="Close the book (Esc)">‹</button>
+      <div class="who">
+        <h1>Faraday Researches</h1>
+        <p>Michael Faraday · 412 pages · 6 chapters</p>
+      </div>
+      <p class="stat"><span class="d"></span><b id="bd-filmed">115</b> of 191 parts filmed</p>
+    </header>
+
+    <nav class="strip" id="strip" aria-label="Chapters"></nav>
+
+    <div class="bhead">
+      <span class="bn" id="bh-name">V. Animal Electricity.</span>
+      <span id="bh-range">parts 60–71 · 154 in this chapter</span>
+      <button class="jump" type="button" id="bh-jump">first unfilmed</button>
+      <span class="pager">
+        <button class="pgbtn" type="button" id="pg-prev" title="Previous parts">‹</button>
+        <button class="pgbtn" type="button" id="pg-next" title="Next parts">›</button>
+      </span>
+    </div>
+
+    <div class="bd" id="bd">
+      <div class="grid" id="grid"></div>
+    </div>
+  </section>
+
+  <!-- =========================================================== 6 · words -->
+  <section class="screen" id="s-words">
+    <header class="hd">
+      <button class="back" type="button" data-to="board" title="Back to the board (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">62</span> · Words</h1>
+        <p>59 beats · 22 shots · 13 paragraphs</p>
+      </div>
+      <button class="primary" type="button" id="w-next">Pictures <span class="kbd">↵</span></button>
+    </header>
+
+    <div class="bd" id="words-bd">
+      <div class="beats" id="beats"></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== 7 · pictures -->
+  <section class="screen" id="s-pictures">
+    <header class="hd">
+      <button class="back" type="button" data-to="words" title="Back to the words (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">62</span> · Pictures</h1>
+        <p id="pic-sub">Shot 4 of 22 · a bar magnet is introduced into the cylinder · 16 s</p>
+      </div>
+      <button class="primary" type="button" id="p-next">Render 1 take · about 6 minutes <span class="kbd">↵</span></button>
+    </header>
+
+    <div class="pics">
+      <div class="pcard">
+        <div class="stage">
+          <div class="frame">
+            <span class="st s1" id="big-st"></span>
+            <span class="gr"></span><span class="vg"></span>
+            <span class="cap"><b id="big-lb">Take 1</b><span id="big-sub">16 s</span><i id="big-in">in the film</i></span>
+          </div>
+        </div>
+        <div class="takes2" id="take-row" role="group" aria-label="Takes for this shot"></div>
+      </div>
+
+      <aside class="rail">
+        <p class="rh">Shots · part <span class="pn">62</span></p>
+        <div class="rl" id="shot-rail"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================================================ 8 · film -->
+  <section class="screen" id="s-film">
+    <header class="hd">
+      <button class="back" type="button" data-to="pictures" title="Back to the pictures (Esc)">‹</button>
+      <div class="who">
+        <h1>Part <span class="pn">62</span> · Film</h1>
+        <p>22 shots · 59 beats · assembled from the takes in the film</p>
+      </div>
+    </header>
+
+    <div class="filmwrap">
+      <div class="stagebox">
+        <div class="frame" id="film-frame">
+          <span class="st s2"></span><span class="gr"></span><span class="vg"></span>
+          <button class="play" type="button" id="f-play" aria-label="Play the film">
+            <svg class="ico play-ico" width="22" height="24" viewBox="0 0 22 24" aria-hidden="true">
+              <path d="M3 2.4v19.2L19.4 12 3 2.4z" fill="currentColor"/>
+            </svg>
+            <svg class="ico pause-ico" width="22" height="24" viewBox="0 0 22 24" fill="none" aria-hidden="true" hidden>
+              <rect x="3" y="2.5" width="5.6" height="19" rx="1.2" fill="currentColor"/>
+              <rect x="13.4" y="2.5" width="5.6" height="19" rx="1.2" fill="currentColor"/>
+            </svg>
+          </button>
+          <span class="tc" id="tc" hidden>0:00 / 6:53</span>
+          <span class="bar"><i id="pbar"></i></span>
+        </div>
+      </div>
+      <p class="fm">
+        <b>6:53</b><span class="sep">·</span>111 MB
+        <span class="sep">·</span><span id="fm-beats">five beats play as stills</span>
+        <span class="w ok"><span class="d"></span><span id="fm-warn">22 of 22 shots in the cut</span></span>
+      </p>
+    </div>
+  </section>
+
+  <!-- ========================================================== 9 · repair -->
+  <section class="screen" id="s-repair">
+    <header class="hd">
+      <button class="back" type="button" id="r-back" title="Back to the part (Esc)">‹</button>
+      <div class="who">
+        <h1>Repair · Part <span class="pn">62</span></h1>
+        <p id="r-sub">22 scenes · 19 have a take · 3 would play as stills</p>
+      </div>
+      <button class="ghost" type="button" id="r-play">Play the film</button>
+      <button class="primary" type="button" id="r-render">Render the 3 missing · about 15 minutes</button>
+    </header>
+
+    <div class="rep">
+      <div class="scenes">
+        <p class="rh"><b>Scenes</b> <span id="r-count">19 of 22</span></p>
+        <div class="slist" id="slist"></div>
+      </div>
+
+      <div class="rside">
+        <p class="rhead"><b id="rs-title">Scene 4</b><span id="rs-text">a bar magnet is introduced into the cylinder</span><i id="rs-dur">16 s</i></p>
+
+        <div class="frame">
+          <span class="st s1" id="rs-st"></span>
+          <span class="gr"></span><span class="vg"></span>
+          <span class="cap"><b id="rs-take">Take 1</b><span id="rs-state">in the film</span></span>
+        </div>
+
+        <div class="takes2" id="rs-takes"></div>
+
+        <div class="rbeats" id="r-beats"></div>
+
+        <div class="rfoot">
+          <button class="ghost" type="button" id="r-one">Render this shot</button>
+          <button class="ghost" type="button" id="r-prev">‹ previous</button>
+          <button class="ghost" type="button" id="r-nextsc">next ›</button>
+          <span class="gap" id="r-gap">worker: 2 rendering · 1 queued</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<button class="door" type="button" id="door" title="Open the repair screen for the part you are on">
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M7.6 1.4a3 3 0 0 0-3.9 3.6L1.2 7.5a1.2 1.2 0 0 0 1.7 1.7l2.5-2.5a3 3 0 0 0 3.6-3.9L7.4 3.4 6 4.8 5.2 4 6.6 2.6 7.6 1.4z"
+      stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>
+  </svg>
+  fix something <span class="p" id="door-part">· part 60</span>
+</button>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var esc = function (s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  };
+
+  /* ------------------------------------------------------------------ data */
+  var CH = [
+    { id: "front", short: "Front matter", name: "Front matter", start: 1, count: 28 },
+    { id: "i", short: "I", name: "I. Voltaic Electricity.", start: 29, count: 1 },
+    { id: "ii", short: "II", name: "II. Ordinary Electricity.", start: 30, count: 6 },
+    { id: "iii", short: "III", name: "III. Magneto-Electricity.", start: 36, count: 1 },
+    { id: "iv", short: "IV", name: "IV. Thermo-Electricity.", start: 37, count: 1 },
+    { id: "v", short: "V", name: "V. Animal Electricity.", start: 38, count: 154 }
+  ];
+  var TOTAL = 191;
+
+  var V_SHOTS = { 60: 9, 61: 14, 62: 22, 63: 6, 64: 0, 65: 22, 66: 0, 67: 22, 68: 0,
+    69: 22, 70: 0, 71: 22, 72: 0, 73: 11, 74: 0, 75: 0, 118: 4 };
+  var RENDERING = { 60: 1, 118: 1 };
+
+  function shots(n) {
+    if (V_SHOTS[n] !== undefined) return V_SHOTS[n];
+    if (n >= 38 && n <= 59) return 22;
+    if (n >= 112 && n <= 163) return 22;
+    if (n <= 37) return 22;
+    return 0;
+  }
+  function page(n) { return 10 + Math.round(n * 2.15); }
+
+  var PV = {
+    1: "Preface to the first edition, dated 1839.",
+    2: "Contents of the volume and the order of the papers.",
+    3: "List of plates and woodcuts, with the figures numbered.",
+    4: "Directions to the binder for the placing of the plates.",
+    5: "Advertisement of the publisher, dated December 1838.",
+    6: "Notice of the two volumes and the pagination of each.",
+    7: "Preface to the second volume, dated 1844.",
+    8: "Contents of the second volume.",
+    9: "Errata in the first volume, corrected in the second.",
+    10: "Index of the numbered paragraphs of the first series.",
+    11: "Index of the numbered paragraphs of the second series.",
+    12: "Table of the plates to the experimental researches.",
+    13: "Note on the plates drawn from the laboratory journal.",
+    14: "Extract from the preface to the third edition.",
+    15: "Contents of the appendix.",
+    16: "Appendix: note on the notation of the paragraphs.",
+    17: "Appendix: table of the metals and their magnetic order.",
+    18: "Appendix: note on the unit of the voltaic circuit.",
+    19: "Appendix: table of temperatures observed in the experiments.",
+    20: "Appendix: note on the reading of the galvanometer.",
+    21: "Appendix: correction to paragraph 1146.",
+    22: "Appendix: note on the plates of the magneto-electric machine.",
+    23: "Appendix: table of the sparks obtained from the loadstone.",
+    24: "Index of names and of apparatus.",
+    25: "Index of subjects.",
+    26: "Note by the editor on the arrangement of this edition.",
+    27: "Note on the spelling of the chemical names.",
+    28: "Colophon and the printer's imprint.",
+    29: "On the electricity excited by the mere contact of conducting substances.",
+    30: "\u00a7 1. Identity of electricities derived from different sources.",
+    31: "The common electrical machine and the voltaic pile agree in their effects.",
+    32: "The spark, the shock and the chemical action are the same agent.",
+    33: "\u00a7 2. On the electricity of the common machine.",
+    34: "The conductor is charged and the leaves of the electrometer diverge.",
+    35: "Table of the sparks drawn from the prime conductor.",
+    36: "\u00a7 1. On the induction of electric currents from magnetism.",
+    37: "The magnet and the helix give a current only while one of them moves.",
+    60: "183. On the absolute quantity of electricity associated with the particles of matter.",
+    61: "\u00a7 4. Explanation of Arago's magnetic phenomena.",
+    62: "On the evolution of electricity from magnetism.",
+    63: "The frog's leg is hung from a copper hook; it twitches at contact.",
+    64: "On the identity of electricities derived from different sources.",
+    65: "A coil of silk-covered wire is wound on a cylinder of soft iron.",
+    66: "On the electricity of the torpedo.",
+    67: "The helix is lifted from the magnet and the shock passes through the arms.",
+    68: "On the magnetization of light and the illumination of magnetic lines of force.",
+    69: "Two copper plates are pressed to the back and belly of the fish.",
+    70: "On the general magnetic relations and characters of the metals.",
+    71: "On the magnetic properties of gases.",
+    72: "On the action of magnets on flame.",
+    73: "On the lines of magnetic force and their distribution.",
+    74: "On the employment of the electric current in producing motion.",
+    75: "On the theory of the voltaic pile."
+  };
+
+  var POOL = [
+    "On the induction of electric currents.",
+    "On the evolution of electricity from magnetism.",
+    "On a new electrical condition of matter.",
+    "On Arago's magnetic phenomena.",
+    "On the absolute quantity of electricity in the particles of matter.",
+    "On the forces of matter and their relations.",
+    "On the magnetic affection of light.",
+    "On the identity of the chemical and electrical agents.",
+    "On the general magnetic relations of the metals.",
+    "On the magnetic properties of gases.",
+    "On the action of magnets on flame.",
+    "On the excitation of electricity in bodies not metallic.",
+    "On the electricity of the voltaic pile.",
+    "On the electricity of the torpedo and the gymnotus.",
+    "On the passage of voltaic electricity through water.",
+    "On the conduction of electricity by liquids.",
+    "On the power of metals to induce the evolution of electricity.",
+    "On the magnetization of light and the illumination of magnetic lines.",
+    "On the diamagnetic conditions of flame and gases.",
+    "On the lines of magnetic force and their direction.",
+    "On the heating power of the voltaic battery.",
+    "On the spark from the conductor of an electrical machine.",
+    "On the discharge of electricity in a vacuum.",
+    "On the luminous discharge in air and gases.",
+    "On the lateral discharge and its effects.",
+    "On the relation of the electric spark to the metals.",
+    "On the effect of a point in discharging electricity.",
+    "On the retention of electricity by the surface of bodies.",
+    "On the comparative electricity of different metals.",
+    "On the influence of temperature on the voltaic current.",
+    "On the source of the electricity in the pile.",
+    "On the decomposition of water by the current.",
+    "On the transfer of the elements of a compound.",
+    "On the electricity of the atmosphere.",
+    "On the magnetism of the earth and the variation of the needle."
+  ];
+
+  function preview(n) {
+    if (PV[n]) return PV[n];
+    return POOL[(n * 7 + 3) % POOL.length];
+  }
+
+  var BEATS = [
+    "\u00a7 1. On the induction of electric currents.",
+    "A helix of copper wire is wound on a hollow cylinder of wood.",
+    "Its ends are connected with a galvanometer across the bench.",
+    "A bar magnet is introduced into the cylinder.",
+    "The needle is deflected, and returns to rest.",
+    "The magnet is withdrawn.",
+    "The needle is deflected in the opposite direction.",
+    "The motion is repeated at different speeds.",
+    "A quicker motion gives a larger deflection.",
+    "The magnet is left standing in the helix.",
+    "No deflection remains after the first moment.",
+    "Motion, not contact, is the condition of the effect.",
+    "\u00a7 2. On the evolution of electricity from magnetism.",
+    "A disc of copper is mounted on an axis between the poles.",
+    "The disc is rotated; a wire touches its edge and its axis.",
+    "A current passes while the rotation continues.",
+    "The rotation is reversed, and the current is reversed.",
+    "The current ceases the instant the motion ceases.",
+    "The experiment of Arago is the same phenomenon.",
+    "A magnet is suspended above a rotating disc of copper.",
+    "The magnet is carried round with the disc, lagging behind it.",
+    "The lag is greater as the rotation is quicker.",
+    "A screen of copper is placed between the magnet and the disc.",
+    "The effect is weakened, but it is not ended.",
+    "\u00a7 3. On the magnetic affection of light.",
+    "A heavy glass prism is placed between the poles.",
+    "Light is passed through it along the lines of force.",
+    "The plane of polarisation is rotated.",
+    "The rotation is reversed when the poles are reversed.",
+    "Flint glass gives a larger effect than the crown glass.",
+    "\u00a7 4. Explanation of Arago's magnetic phenomena.",
+    "Every particle of matter is magnetic in some degree.",
+    "A moving magnet induces currents in the metal near it.",
+    "These currents react on the magnet and draw it along.",
+    "The explanation requires no new force and no new fluid.",
+    "A plate of iron is tried in place of the copper.",
+    "The effect is stronger, and is ascribed to the same cause.",
+    "A plate of wood gives no effect at all.",
+    "The metals are arranged in the order of their power.",
+    "Copper stands first, then silver, then zinc.",
+    "The order follows the conducting power of the metal.",
+    "\u00a7 5. On the general magnetic relations of the metals.",
+    "A bar of bismuth is suspended between the poles.",
+    "It is repelled from both poles and takes an equatorial position.",
+    "A bar of iron takes the axial position.",
+    "The bismuth is replaced by phosphorus, then by wood.",
+    "All bodies are affected, in different degrees.",
+    "The naming of the two states is deferred to a later paper.",
+    "\u00a7 6. On the magnetism of gases and of flames.",
+    "A flame is held between the poles of the magnet.",
+    "The flame is blown aside, as a diamagnetic body would be.",
+    "The experiment is repeated with a jet of oxygen.",
+    "The jet is drawn toward the poles: it is magnetic.",
+    "\u00a7 7. On the lines of magnetic force.",
+    "Iron filings are sifted over a sheet of paper above the poles.",
+    "The filings arrange themselves in curves from pole to pole.",
+    "A wire is moved across these curves and a current appears.",
+    "The curves are taken as the true direction of the force.",
+    "The account is written out for the Royal Society."
+  ];
+  var SHOT_AT = { 1: 1, 4: 2, 7: 3, 10: 4, 13: 5, 15: 6, 19: 7, 22: 8, 25: 9,
+    28: 10, 31: 11, 33: 12, 36: 13, 39: 14, 42: 15, 44: 16, 47: 17, 49: 18,
+    51: 19, 54: 20, 56: 21, 59: 22 };
+
+  var SHOTS = [
+    "The helix is wound with 220 feet of copper wire.",
+    "Its ends are joined through the galvanometer.",
+    "A bar magnet lies on the table, waiting.",
+    "A bar magnet is introduced into the cylinder.",
+    "The needle swings hard and falls back.",
+    "The magnet is drawn out; the swing reverses.",
+    "The motion is repeated, slower this time.",
+    "The swing is smaller, and the direction is the same.",
+    "The magnet is held still inside the helix.",
+    "The needle creeps to rest and stays there.",
+    "A second helix is wound in the opposite direction.",
+    "The same magnet is used, at the same speed.",
+    "The deflection is now reversed.",
+    "The wire is doubled, and the effect nearly doubles.",
+    "A plate of copper is substituted for the helix.",
+    "No current appears on thrusting the magnet.",
+    "The plate is rotated between the poles.",
+    "A current appears while the rotation lasts.",
+    "The rotation is stopped, and the current stops with it.",
+    "Arago's experiment is repeated with the disc.",
+    "The needle follows the disc and lags behind it.",
+    "The account is written out for the Royal Society."
+  ];
+  var DUR = [12, 10, 24, 16, 20, 22, 18, 14, 30, 13, 24, 11, 18, 15, 22, 16,
+    20, 24, 14, 18, 20, 31];
+  var MISSING = { 4: 1, 11: 1, 18: 1 };
+
+  /* ----------------------------------------------------------------- state */
+  var st = {
+    chapter: "v",
+    start: 60,
+    range: [60, 64],
+    part: 62,
+    scene: 4,
+    shot: 4,
+    pageStart: 60,
+    boardPart: null,
+    doorPart: 60,
+    doorFrom: "board"
+  };
+
+  function chById(id) {
+    for (var i = 0; i < CH.length; i++) if (CH[i].id === id) return CH[i];
+    return CH[0];
+  }
+  function chOf(n) {
+    for (var i = 0; i < CH.length; i++) {
+      var c = CH[i];
+      if (n >= c.start && n < c.start + c.count) return c;
+    }
+    return CH[CH.length - 1];
+  }
+  function filmedIn(c) {
+    var k = 0;
+    for (var i = 0; i < c.count; i++) if (shots(c.start + i) === 22) k++;
+    return k;
+  }
+  function firstOpen(c) {
+    for (var i = 0; i < c.count; i++) {
+      if (shots(c.start + i) < 22) return c.start + i;
+    }
+    return c.start;
+  }
+  function totalFilmed() {
+    var k = 0;
+    for (var i = 1; i <= TOTAL; i++) if (shots(i) === 22) k++;
+    return k;
+  }
+  function mmss(s) {
+    var m = Math.floor(s / 60);
+    return m + ":" + String(Math.round(s % 60)).padStart(2, "0");
+  }
+  function hours(h) {
+    if (h < 1) return "under an hour";
+    if (h < 24) return "about " + Math.round(h) + " hours";
+    return "about " + Math.round(h / 24) + " days";
+  }
+  function rangeLabel(a, b) { return a === b ? "part " + a : "parts " + a + "\u2013" + b; }
+  function endOf(c) { return c.start + c.count - 1; }
+
+  /* --------------------------------------------------------------- screens */
+  var screens = {
+    drop: $("#s-drop"), chapter: $("#s-chapter"), range: $("#s-range"),
+    go: $("#s-go"), board: $("#s-board"), words: $("#s-words"),
+    pictures: $("#s-pictures"), film: $("#s-film"), repair: $("#s-repair")
+  };
+  var cur = "drop";
+  var ASK = { chapter: 1, range: 1, go: 1 };
+
+  function show(name) {
+    Object.keys(screens).forEach(function (k) {
+      screens[k].classList.toggle("on", k === name);
+    });
+    cur = name;
+    if (name !== "film") stopFilm();
+    $("#door").hidden = !!ASK[name] || name === "drop" || name === "repair";
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+
+  /* ---------------------------------------------------------------- drop */
+  var dz = $("#dz"), dzCount = $("#dz-count"), reading = false;
+  function ingest() {
+    if (reading || cur !== "drop") return;
+    reading = true;
+    dz.classList.add("reading");
+    var lines = [[420, "reading page 264 of 412"], [900, "6 chapters"],
+      [1340, "191 parts · 22 shots in a part"]];
+    lines.forEach(function (l) {
+      setTimeout(function () { dzCount.textContent = l[1]; }, l[0]);
+    });
+    setTimeout(function () {
+      dz.classList.remove("reading");
+      reading = false;
+      dzCount.textContent = "reading page 12 of 412";
+      show("chapter");
+    }, 1620);
+  }
+  dz.addEventListener("click", ingest);
+  dz.addEventListener("dragover", function (e) { e.preventDefault(); dz.classList.add("hot"); });
+  dz.addEventListener("dragleave", function () { dz.classList.remove("hot"); });
+  dz.addEventListener("drop", function (e) {
+    e.preventDefault(); dz.classList.remove("hot"); ingest();
+  });
+
+  /* ------------------------------------------------------------- 1 · chapter */
+  function renderChapters() {
+    $("#ch-opts").innerHTML = CH.map(function (c) {
+      var f = filmedIn(c);
+      var p = Math.round(f / c.count * 100);
+      var last = c.count === 1 ? "p. " + page(c.start)
+        : c.start + "\u2013" + (c.start + c.count - 1);
+      return '<button class="opt" type="button" data-ch="' + c.id + '" aria-pressed="' +
+        (c.id === st.chapter) + '">' +
+        '<span class="tick">\u2713</span>' +
+        '<span class="t">' + esc(c.name) + "</span>" +
+        '<span class="s">' + c.count + (c.count === 1 ? " part" : " parts") + " \u00b7 " +
+        last + " \u00b7 " + f + " filmed</span>" +
+        '<span class="bar"><i style="width:' + p + '%"></i></span>' +
+        "</button>";
+    }).join("");
+    var c = chById(st.chapter);
+    $("#ch-cost").textContent = c.name + " \u00b7 " + c.count + " parts \u00b7 " +
+      filmedIn(c) + " already filmed";
+  }
+
+  $("#ch-opts").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ch]");
+    if (!b) return;
+    st.chapter = b.dataset.ch;
+    st.start = firstOpen(chById(st.chapter));
+    st.range = [st.start, Math.min(st.start + 4, endOf(chById(st.chapter)))];
+    renderChapters();
+    renderRange();
+  });
+
+  function goRange() {
+    renderRange();
+    show("range");
+  }
+
+  /* --------------------------------------------------------------- 2 · range */
+  function renderRange() {
+    var c = chById(st.chapter);
+    st.start = Math.min(Math.max(st.start, c.start), endOf(c));
+    var s = st.start, end = endOf(c);
+
+    var opts = [
+      { t: "This part only", a: s, b: s, e: "the smallest thing the app does" },
+      { t: "The next five", a: s, b: Math.min(s + 4, end), e: "five parts, then stop" },
+      { t: "To the end of the chapter", a: s, b: end, e: "the rest of " + c.name },
+      { t: "The whole book", a: 1, b: TOTAL, e: "every part, in order" }
+    ];
+
+    $("#rg-kicker").textContent = c.name + " \u00b7 " + c.count + " parts \u00b7 " +
+      filmedIn(c) + " filmed";
+    $("#rg-opts").innerHTML = opts.map(function (o, i) {
+      var n = o.b - o.a + 1;
+      var secs = n * 412;
+      var dur = secs < 3600 ? mmss(secs)
+        : Math.floor(secs / 3600) + " h " +
+          String(Math.round((secs % 3600) / 60)).padStart(2, "0") + " min";
+      return '<button class="opt" type="button" data-opt="' + i + '" aria-pressed="' +
+        (st.range[0] === o.a && st.range[1] === o.b) + '">' +
+        '<span class="tick">\u2713</span>' +
+        '<span class="t">' + o.t + "</span>" +
+        '<span class="s">' + rangeLabel(o.a, o.b) + " \u00b7 " + n +
+        (n === 1 ? " part" : " parts") + " \u00b7 " + (n * 22) + " shots \u00b7 " +
+        dur + "</span>" +
+        '<span class="e">' + o.e + " \u00b7 " + hours(n * 3) + " to render</span>" +
+        "</button>";
+    }).join("");
+
+    $("#from").value = s;
+    $("#from-note").textContent = shots(s) === 22
+      ? "this part already has a film"
+      : (RENDERING[s] ? "rendering now" : "the first part here with no film");
+    $("#rg-cost").textContent = (st.range[1] - st.range[0] + 1) + " parts selected";
+  }
+
+  $("#rg-opts").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-opt]");
+    if (!b) return;
+    var c = chById(st.chapter), s = st.start, end = endOf(c);
+    var map = [[s, s], [s, Math.min(s + 4, end)], [s, end], [1, TOTAL]];
+    st.range = map[+b.dataset.opt];
+    renderRange();
+  });
+
+  $("#from").addEventListener("input", function () {
+    var v = parseInt(this.value, 10);
+    if (!v || v < 1 || v > TOTAL) return;
+    var c = chOf(v);
+    st.chapter = c.id;
+    st.start = v;
+    st.range = [v, Math.min(v + 4, endOf(c))];
+    renderRange();
+    renderChapters();
+  });
+
+  function goGo() {
+    var a = st.range[0], b = st.range[1];
+    var n = b - a + 1, secs = n * 412, c = chOf(a);
+    $("#go-chapter").textContent = c.name + " \u00b7 " + c.count + " parts";
+    $("#go-range").innerHTML = rangeLabel(a, b) + " \u00b7 <b>" + n +
+      (n === 1 ? " part" : " parts") + "</b>";
+    $("#go-first").textContent = a + " \u00b7 " + preview(a);
+    $("#go-film").textContent = n + (n === 1 ? " part" : " parts") + " \u00b7 " +
+      (n * 22) + " shots \u00b7 " + secs.toLocaleString("en-US") + " s";
+    $("#go-render").textContent = hours(n * 3) +
+      " on the worker, if you ask for every take";
+    show("go");
+  }
+
+  $("#ch-next").addEventListener("click", goRange);
+  $("#rg-next").addEventListener("click", goGo);
+  $("#go-next").addEventListener("click", function () {
+    st.chapter = chOf(st.range[0]).id;
+    st.start = st.range[0];
+    st.pageStart = st.range[0];
+    renderBoard(true);
+    show("board");
+    scrollToPart(st.start);
+  });
+
+  $$("[data-to]").forEach(function (b) {
+    b.addEventListener("click", function () { show(b.dataset.to); });
+  });
+
+  /* --------------------------------------------------------------- 3 · board */
+  function tileClass(n) {
+    var s = shots(n);
+    if (s === 22) return "ready";
+    if (RENDERING[n]) return "work";
+    if (s > 0) return "part";
+    return "none";
+  }
+
+  function renderStrip() {
+    $("#strip").innerHTML = CH.map(function (c) {
+      var f = filmedIn(c);
+      var p = c.count ? Math.round(f / c.count * 100) : 0;
+      return '<button class="seg" type="button" data-ch="' + c.id + '" aria-current="' +
+        (c.id === st.chapter) + '" title="' + esc(c.name) + " \u00b7 " + f + " of " +
+        c.count + ' filmed">' +
+        '<span class="sn">' + esc(c.short) + "<em>" + c.count + "</em></span>" +
+        '<span class="sbar"><i style="width:' + p + '%"></i></span>' +
+        "</button>";
+    }).join("");
+  }
+
+  function renderGrid() {
+    var c = chById(st.chapter), out = [];
+    for (var i = 0; i < c.count; i++) {
+      var n = c.start + i, s = shots(n), cls = tileClass(n);
+      var p = Math.round(s / 22 * 100);
+      var meta = cls === "work" ? s + "/22 \u00b7 rendering" : s + "/22 shots";
+      out.push('<button class="tile ' + cls + '" type="button" data-part="' + n +
+        '" title="Part ' + n + " \u2014 13 paragraphs, " + s +
+        ' of 22 shots have a take">' +
+        '<span class="edge"' + (cls === "part" ? ' style="--p:' + p + '%"' : "") + "></span>" +
+        '<span class="num">' + n + "<i>+12</i></span>" +
+        '<span class="ex">' + esc(preview(n)) + "</span>" +
+        '<span class="mt"><span class="pg">p. ' + page(n) + "</span>" +
+        '<span class="sh">' + meta + "</span></span>" +
+        "</button>");
+    }
+    $("#grid").innerHTML = out.join("");
+  }
+
+  function bhead() {
+    var c = chById(st.chapter), win = 12;
+    var a = st.pageStart, b = Math.min(a + win - 1, endOf(c));
+    $("#bh-name").textContent = c.name;
+    $("#bh-range").textContent = rangeLabel(a, b) + " \u00b7 " + c.count + " in this chapter";
+    $("#pg-prev").disabled = a <= c.start;
+    $("#pg-next").disabled = b >= endOf(c);
+  }
+
+  function scrollToPart(n) {
+    var t = $('.tile[data-part="' + n + '"]', $("#grid"));
+    if (t) $("#bd").scrollTop = t.offsetTop;
+  }
+
+  function renderBoard(reset) {
+    var c = chById(st.chapter);
+    st.pageStart = Math.min(Math.max(st.pageStart, c.start), endOf(c));
+    renderStrip();
+    renderGrid();
+    bhead();
+    $("#bd-filmed").textContent = totalFilmed();
+    var dp = (st.boardPart && chOf(st.boardPart).id === st.chapter)
+      ? st.boardPart : firstOpen(c);
+    st.doorPart = dp;
+    $("#door-part").textContent = "\u00b7 part " + dp;
+    if (reset !== false) scrollToPart(st.start);
+  }
+
+  $("#strip").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ch]");
+    if (!b) return;
+    st.chapter = b.dataset.ch;
+    var c = chById(st.chapter);
+    st.start = firstOpen(c);
+    st.pageStart = st.start;
+    renderBoard(true);
+    renderChapters();
+    renderRange();
+  });
+
+  $("#pg-prev").addEventListener("click", function () {
+    var c = chById(st.chapter);
+    st.pageStart = Math.max(c.start, st.pageStart - 12);
+    renderGrid(); bhead(); scrollToPart(st.pageStart);
+  });
+  $("#pg-next").addEventListener("click", function () {
+    var c = chById(st.chapter);
+    st.pageStart = Math.min(endOf(c), st.pageStart + 12);
+    renderGrid(); bhead(); scrollToPart(st.pageStart);
+  });
+  $("#bh-jump").addEventListener("click", function () {
+    var c = chById(st.chapter), n = firstOpen(c);
+    st.pageStart = n;
+    renderGrid(); bhead(); scrollToPart(n);
+  });
+
+  $("#grid").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-part]");
+    if (!b) return;
+    openPart(+b.dataset.part, "board");
+  });
+
+  /* --------------------------------------------------------------- part flow */
+  var takeCur = 1, queued = false;
+
+  function openPart(n, from) {
+    st.part = n;
+    st.boardPart = n;
+    st.doorFrom = from || "board";
+    $$(".pn").forEach(function (s) { s.textContent = n; });
+    $("#door-part").textContent = "\u00b7 part " + n;
+    var s = shots(n), gap = 22 - s;
+    $("#fm-beats").textContent = "five beats play as stills";
+    $("#fm-warn").textContent = s === 22 ? "22 of 22 shots in the cut"
+      : gap + " shots play as stills";
+    var w = $("#fm-warn").parentNode;
+    w.classList.toggle("ok", s === 22);
+    $("#p-next").innerHTML = "Render 1 take \u00b7 about 6 minutes <span class=\"kbd\">\u21b5</span>";
+    queued = false;
+    takeCur = 1;
+    show("words");
+  }
+
+  /* --------------------------------------------------------------- 4 · words */
+  $("#beats").innerHTML = BEATS.map(function (t, i) {
+    var n = i + 1, sh = SHOT_AT[n];
+    return '<div class="beat' + (sh ? " newshot" : "") + '">' +
+      '<span class="bh">b' + n + (sh ? '<span class="sh">shot ' + sh + "</span>" : "") +
+      "</span><p>" + esc(t) + "</p></div>";
+  }).join("");
+
+  $("#w-next").addEventListener("click", function () {
+    buildShots();
+    show("pictures");
+  });
+
+  /* ------------------------------------------------------------ 5 · pictures */
+  var takes = [
+    { id: 1, still: "s1", label: "Take 1" },
+    { id: 2, still: "s2", label: "Take 2" },
+    { id: 3, still: "s3", label: "Take 3" },
+    { id: 4, still: "", label: "Take 4" }
+  ];
+
+  function renderTakes() {
+    $("#take-row").innerHTML = takes.map(function (t) {
+      if (!t.still) {
+        return '<button class="tk empty" type="button" data-take="' + t.id +
+          '" aria-pressed="false"><span class="mid">not rendered</span>' +
+          '<span class="lb"><b>' + t.label + "</b><i>\u2014</i></span></button>";
+      }
+      return '<button class="tk" type="button" data-take="' + t.id + '" aria-pressed="' +
+        (t.id === takeCur) + '"><span class="st ' + t.still + '"></span>' +
+        '<span class="gr"></span><span class="lb"><b>' + t.label + "</b><i>" +
+        (t.id === takeCur ? "in the film" : "alternate") + "</i></span></button>";
+    }).join("");
+  }
+
+  function setTake(id) {
+    var t = takes.filter(function (x) { return x.id === id; })[0];
+    if (!t || !t.still) return;
+    takeCur = id;
+    $("#big-st").className = "st " + t.still;
+    $("#big-lb").textContent = t.label;
+    $("#big-in").textContent = id === 1 ? "in the film" : "used for this shot";
+    renderTakes();
+  }
+
+  function buildShots() {
+    $("#shot-rail").innerHTML = SHOTS.map(function (t, i) {
+      var n = i + 1;
+      return '<button class="srow" type="button" data-shot="' + n + '" aria-current="' +
+        (n === st.shot) + '"><span class="n">' + String(n).padStart(2, "0") +
+        '</span><span class="t">' + esc(t) + '</span><span class="d">' + DUR[i] +
+        " s</span></button>";
+    }).join("");
+    var i = st.shot - 1;
+    $("#pic-sub").textContent = "Shot " + st.shot + " of 22 \u00b7 " +
+      SHOTS[i].replace(/\.$/, "").toLowerCase() + " \u00b7 " + DUR[i] + " s";
+    $("#big-sub").textContent = DUR[i] + " s \u00b7 " + SHOTS[i];
+    setTake(takeCur);
+    var row = $('.srow[aria-current="true"]', $("#shot-rail"));
+    if (row) row.scrollIntoView({ block: "nearest" });
+  }
+
+  $("#shot-rail").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-shot]");
+    if (!b) return;
+    st.shot = +b.dataset.shot;
+    takeCur = 1;
+    $("#big-st").className = "st s1";
+    $("#big-lb").textContent = "Take 1";
+    $("#big-in").textContent = "in the film";
+    buildShots();
+  });
+
+  $("#take-row").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-take]");
+    if (!b) return;
+    setTake(+b.dataset.take);
+  });
+
+  $("#p-next").addEventListener("click", function () {
+    if (!queued) {
+      queued = true;
+      takes[3].still = "s1";
+      $("#p-next").innerHTML = "Film <span class=\"kbd\">\u21b5</span>";
+      renderTakes();
+      var b = $('[data-take="4"]', $("#take-row"));
+      if (b) b.classList.add("rendering");
+    } else {
+      show("film");
+    }
+  });
+
+  /* ---------------------------------------------------------------- 6 · film */
+  var filmFrame = $("#film-frame"), play = $("#f-play"), tc = $("#tc"), pbar = $("#pbar");
+  var secs = 0, timer = null;
+
+  function setPlayIcon(on) {
+    $(".play-ico", play).hidden = on;
+    $(".pause-ico", play).hidden = !on;
+    play.setAttribute("aria-label", on ? "Pause the film" : "Play the film");
+  }
+  function stopFilm() {
+    if (timer) { clearInterval(timer); timer = null; }
+    secs = 0;
+    setPlayIcon(false);
+    filmFrame.classList.remove("playing");
+    tc.hidden = true;
+    pbar.style.width = "0%";
+  }
+  play.addEventListener("click", function () {
+    if (timer) { clearInterval(timer); timer = null; setPlayIcon(false); return; }
+    setPlayIcon(true);
+    tc.hidden = false;
+    tc.textContent = mmss(secs) + " / 6:53";
+    timer = setInterval(function () {
+      secs = (secs + 1) % 413;
+      tc.textContent = mmss(secs) + " / 6:53";
+      pbar.style.width = (secs / 413 * 100).toFixed(2) + "%";
+    }, 1000);
+  });
+
+  /* -------------------------------------------------------------- 7 · repair */
+  function renderScenes() {
+    $("#slist").innerHTML = SHOTS.map(function (t, i) {
+      var n = i + 1, gap = !!MISSING[n];
+      return '<div class="sc' + (gap ? " gap" : "") + '" data-sc="' + n +
+        '" role="button" tabindex="0" aria-current="' + (n === st.scene) + '">' +
+        '<span class="sn">' + String(n).padStart(2, "0") + "</span>" +
+        '<span class="st2">' + esc(t) + "</span>" +
+        '<span class="sd">' + DUR[i] + " s</span>" +
+        '<span class="stk">' + (gap ? "0 takes" : (2 + (n % 3)) + " takes") + "</span>" +
+        '<span class="sa">' +
+        '<button class="mini" type="button" data-r="' + n + '">' +
+        (gap ? "Render" : "Again") + "</button>" +
+        '<button class="mini watch" type="button" data-p="' + n + '">Play</button>' +
+        "</span></div>";
+    }).join("");
+  }
+
+  function renderRepairSide() {
+    var i = st.scene - 1, gap = !!MISSING[st.scene];
+    $("#rs-title").textContent = "Scene " + st.scene;
+    $("#rs-text").textContent = SHOTS[i].replace(/\.$/, "").toLowerCase();
+    $("#rs-dur").textContent = DUR[i] + " s";
+    $("#rs-st").className = "st " + (st.scene % 2 ? "s1" : "s3");
+    $("#rs-take").textContent = gap ? "No take" : "Take 1";
+    $("#rs-state").textContent = gap ? "plays as a still" : "in the film";
+
+    var beatsFor = [
+      ["The apparatus is set on the bench, the wire laid straight.",
+        "The observation is made twice."],
+      ["The reading is written in the journal before the light goes.",
+        "The instrument is left standing."],
+      ["The result is repeated the following morning.",
+        "The numbers agree."]
+    ][st.scene % 3];
+    $("#r-beats").innerHTML = beatsFor.map(function (b, k) {
+      return "<div><span>b" + (k + 1) + "</span><div>" + esc(b) + "</div></div>";
+    }).join("");
+
+    $("#rs-takes").innerHTML = [1, 2, 3, 4].map(function (k) {
+      if (gap || k === 4) {
+        return '<button class="tk empty" type="button"><span class="mid">' +
+          (gap ? "none" : "not rendered") + '</span><span class="lb"><b>Take ' + k +
+          "</b><i>\u2014</i></span></button>";
+      }
+      return '<button class="tk" type="button" aria-pressed="' + (k === 1) + '">' +
+        '<span class="st s' + (k === 1 ? "1" : (k === 2 ? "2" : "3")) + '"></span>' +
+        '<span class="gr"></span><span class="lb"><b>Take ' + k + "</b><i>" +
+        (k === 1 ? "in the film" : "alternate") + "</i></span></button>";
+    }).join("");
+
+    $$(".sc").forEach(function (r) {
+      r.setAttribute("aria-current", String(+r.dataset.sc === st.scene));
+    });
+  }
+
+  function updateRepairCount() {
+    var gaps = Object.keys(MISSING).length;
+    $("#r-sub").textContent = "22 scenes \u00b7 " + (22 - gaps) + " have a take \u00b7 " +
+      gaps + (gaps === 1 ? " would play as a still" : " would play as stills");
+    $("#r-count").textContent = (22 - gaps) + " of 22";
+    var btn = $("#r-render");
+    if (gaps === 0) {
+      btn.textContent = "All 22 rendered";
+      btn.disabled = true;
+    } else {
+      btn.disabled = false;
+      btn.textContent = "Render the " + gaps + " missing \u00b7 about " +
+        (gaps * 5) + " minutes";
+    }
+  }
+
+  $("#slist").addEventListener("click", function (e) {
+    var p = e.target.closest("[data-p]");
+    if (p) { e.stopPropagation(); show("film"); return; }
+    var r = e.target.closest("[data-r]");
+    if (r) {
+      e.stopPropagation();
+      var n = +r.dataset.r;
+      delete MISSING[n];
+      r.textContent = "0%";
+      r.classList.add("rendering");
+      r.disabled = true;
+      var row = r.closest(".sc");
+      row.classList.remove("gap");
+      $(".stk", row).textContent = "1 take";
+      st.scene = n;
+      renderRepairSide();
+      updateRepairCount();
+      return;
+    }
+    var row2 = e.target.closest("[data-sc]");
+    if (!row2) return;
+    st.scene = +row2.dataset.sc;
+    renderRepairSide();
+  });
+
+  $("#slist").addEventListener("keydown", function (e) {
+    var row = e.target.closest("[data-sc]");
+    if (!row || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    st.scene = +row.dataset.sc;
+    renderRepairSide();
+  });
+
+  $("#r-render").addEventListener("click", function () {
+    var gaps = Object.keys(MISSING);
+    if (!gaps.length) return;
+    gaps.forEach(function (g) {
+      var b = $('[data-r="' + g + '"]', $("#slist"));
+      if (b) {
+        b.textContent = "0%";
+        b.classList.add("rendering");
+        b.disabled = true;
+      }
+      var row = $('.sc[data-sc="' + g + '"]', $("#slist"));
+      if (row) { row.classList.remove("gap"); $(".stk", row).textContent = "1 take"; }
+      delete MISSING[g];
+    });
+    updateRepairCount();
+    var b2 = $("#r-render");
+    if (!b2.disabled) b2.textContent = "Queued \u00b7 back to the part";
+    renderRepairSide();
+  });
+
+  $("#r-one").addEventListener("click", function () {
+    var b = $('[data-r="' + st.scene + '"]', $("#slist"));
+    if (b) { b.textContent = "0%"; b.classList.add("rendering"); b.disabled = true; }
+    var row = $('.sc[data-sc="' + st.scene + '"]', $("#slist"));
+    if (row) { row.classList.remove("gap"); $(".stk", row).textContent = "1 take"; }
+    delete MISSING[st.scene];
+    updateRepairCount();
+    renderRepairSide();
+  });
+
+  $("#r-play").addEventListener("click", function () { show("film"); });
+  $("#r-prev").addEventListener("click", function () {
+    st.scene = Math.max(1, st.scene - 1); renderRepairSide();
+  });
+  $("#r-nextsc").addEventListener("click", function () {
+    st.scene = Math.min(22, st.scene + 1); renderRepairSide();
+  });
+  $("#r-back").addEventListener("click", function () { show(st.doorFrom); });
+
+  function openRepair() {
+    st.doorFrom = (cur === "words" || cur === "pictures" || cur === "film") ? cur : "board";
+    if (cur === "board") {
+      st.part = st.doorPart || firstOpen(chById(st.chapter));
+      $$(".pn").forEach(function (s) { s.textContent = st.part; });
+    }
+    st.scene = MISSING[4] ? 4 : 1;
+    renderScenes();
+    updateRepairCount();
+    renderRepairSide();
+    show("repair");
+  }
+  $("#door").addEventListener("click", openRepair);
+
+  /* ------------------------------------------------------------ keyboard */
+  var ENTER = {
+    drop: ingest,
+    chapter: goRange,
+    range: goGo,
+    go: function () { $("#go-next").click(); },
+    board: function () {
+      var c = chById(st.chapter), n = firstOpen(c);
+      var t = $('.tile[data-part="' + n + '"]', $("#grid"));
+      if (t) t.click();
+    },
+    words: function () { $("#w-next").click(); },
+    pictures: function () { $("#p-next").click(); },
+    film: function () { play.click(); },
+    repair: function () {
+      var b = $("#r-render");
+      if (!b.disabled) b.click();
+      else show(st.doorFrom);
+    }
+  };
+  var BACK = {
+    chapter: "drop", range: "chapter", go: "range", board: "drop",
+    words: "board", pictures: "words", film: "pictures"
+  };
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (cur === "repair") { e.preventDefault(); show(st.doorFrom); return; }
+      if (BACK[cur]) { e.preventDefault(); show(BACK[cur]); }
+      return;
+    }
+    if (e.key !== "Enter") return;
+    var t = e.target;
+    if (t && t.closest && t.closest("button, input, textarea, select")) return;
+    var fn = ENTER[cur];
+    if (fn) { e.preventDefault(); fn(); }
+  });
+
+  /* ------------------------------------------------------------------ boot */
+  renderChapters();
+  renderRange();
+  renderBoard(true);
+  renderScenes();
+  updateRepairCount();
+  renderRepairSide();
+  $("#door").hidden = true;
+})();
+</script>
+</body>
+</html>

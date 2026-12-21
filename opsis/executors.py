@@ -11,6 +11,7 @@ job fails with a reason a person can act on instead of a traceback.
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ from . import comfy as comfy_service
 from . import (continuity as continuity_mod, hotswap, jobs, lane as lane_service, proc,
                shotfile, store, takes, workspace)
 from . import storyboard_writers as writers
-from .pipeline import a14b, director as director_mod, storyboard as storyboard_mod, ti2v
+from .pipeline import a14b, director as director_mod, storyboard as storyboard_mod
 from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
@@ -76,10 +77,7 @@ CHILD_TIMEOUT_SECONDS = 6 * 3600
 
 
 def _cancelled(project_dir: Path, job_id: str) -> bool:
-    try:
-        return jobs.load(project_dir, job_id).get("state") == "cancelled"
-    except (FileNotFoundError, OSError, ValueError):
-        return False
+    return jobs.cancel_requested(project_dir, job_id)
 
 
 def _run_child(cmd: list[str], project_dir: Path, job: dict, log: Path) -> None:
@@ -125,6 +123,10 @@ def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
     for name in ("seeds", "steps", "width", "height"):
         if params.get(name) is not None:
             args += [f"--{name}", str(params[name])]
+    if params.get("seeds") is None:
+        # The script's own default is 42, which redraws the same frame every time.
+        # The seed is in the command line, so the job log records it.
+        args += ["--seeds", str(_seed({}))]
     args += ["--force"]          # a regeneration job wants a new frame, not a skip
     return args
 
@@ -203,7 +205,11 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
 
     frames_setting = setting("frames", 0)
     model_kind = str(params.get("model") or defaults.get("model") or "a14b").lower()
-    use_ti2v = model_kind in ("ti2v", "ti2v5b", "5b", "ti2v-5b")
+    if model_kind != "a14b":
+        # TI2V-5B was measured and rejected on the target card (docs/models.md), and
+        # its route was removed. Refuse rather than quietly render a different model.
+        raise ExecutorUnavailable(
+            f"motion model {model_kind!r} is not supported; only a14b renders motion")
 
     config = a14b.MotionConfig(
         frames=frames_setting or 97,
@@ -214,23 +220,12 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         use_lora=bool(params.get("use_lora", True)),
     )
     quant = params.get("quant") or defaults.get("quant")
-    if quant and not use_ti2v:
+    if quant:
         from dataclasses import replace
 
         high, low = a14b.models_for(str(quant))
         config = replace(config, high_model=high, low_model=low)
 
-    ti2v_config = ti2v.Ti2vConfig(
-        frames=frames_setting or 97,
-        steps=setting("steps", 20),
-        width=setting("width", 832),
-        height=setting("height", 480),
-        cfg=float(params.get("cfg") or 5.0),
-    )
-    if params.get("unet"):
-        from dataclasses import replace
-
-        ti2v_config = replace(ti2v_config, unet=str(params["unet"]))
     if params.get("high_model"):
         from dataclasses import replace
 
@@ -249,6 +244,9 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
     shots = _shots(folder)
     by_number = {shot["i"]: shot for shot in shots}
     wanted = _wanted_seconds(folder, shots)
+    # The model's longest clip, fixed for the whole job. Each beat is sized against
+    # this, never against the beat before it, or one short beat caps all that follow.
+    motion_cap = config.frames
 
     made = []
     for target in job["targets"]:
@@ -270,29 +268,12 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         beat_text = _beat_text(shot, beat_number)
         prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
                                     beat_text, look.get("identity", ""))
-        seed = int(params.get("seed") or (42 + beat_number))
+        seed = _seed(params)
         if not frames_setting:
-            if use_ti2v:
-                from dataclasses import replace
+            config = _with_frames(config, wanted.get(target) or 6.0, motion_cap)
 
-                ti2v_config = replace(
-                    ti2v_config, frames=ti2v.frames_for(wanted.get(target) or 6.0,
-                                                        cap=ti2v_config.frames))
-            else:
-                config = _with_frames(config, wanted.get(target) or 6.0)
-
-        if use_ti2v:
-            missing = comfy.has_nodes(ti2v.required_nodes(ti2v_config))
-            if missing:
-                raise ExecutorUnavailable(
-                    "Comfy is missing node classes this graph needs: "
-                    + ", ".join(missing))
-            graph = ti2v.build(ti2v_config, image=image_name, prompt=prompt,
-                               seed=seed,
-                               prefix=f"opsis5b_{folder.name}_s{shot_number:02d}_b{beat_number}")
-        else:
-            graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
-                               prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
+        graph = a14b.build(config, image=image_name, prompt=prompt, seed=seed,
+                           prefix=f"opsis_{folder.name}_s{shot_number:02d}_b{beat_number}")
         prompt_id = comfy.submit(graph)
         try:
             produced = comfy.wait(prompt_id,
@@ -303,10 +284,10 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         _abort_if_cancelled(project_dir, job["id"])
 
         index = _reserve_take(folder, shot_number, beat_number, seed, {
-            "tier": "5b" if use_ti2v else "fast",
-            "frames": ti2v_config.frames if use_ti2v else config.frames,
-            "steps": ti2v_config.steps if use_ti2v else config.steps,
-            "swap": 0 if use_ti2v else config.blocks_to_swap,
+            "tier": "fast",
+            "frames": config.frames,
+            "steps": config.steps,
+            "swap": config.blocks_to_swap,
         })
         name = f"m{shot_number:02d}_{beat_number}_t{index}.mp4"
         target_path = folder / "motion" / name
@@ -336,10 +317,23 @@ def _wanted_seconds(folder: Path, shots: list[dict]) -> dict[str, float]:
     return wanted
 
 
-def _with_frames(config: a14b.MotionConfig, seconds: float) -> a14b.MotionConfig:
+def _seed(params: dict) -> int:
+    """The job's seed if it names one, else a fresh one for every render.
+
+    A fixed default made Regenerate redraw the same clip from the same keyframe and
+    prompt. The seed is recorded on the take, so any render can still be repeated.
+    """
+    value = params.get("seed")
+    if value is None or value == "":
+        return secrets.randbelow(2**31)
+    return int(value)
+
+
+def _with_frames(config: a14b.MotionConfig, seconds: float,
+                 cap: int) -> a14b.MotionConfig:
     from dataclasses import replace
 
-    return replace(config, frames=a14b.frames_for(seconds, cap=config.frames))
+    return replace(config, frames=a14b.frames_for(seconds, cap=cap))
 
 
 def _beat_text(shot: dict, k: int) -> str:
@@ -353,7 +347,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
                   params: dict) -> int:
     """Append an empty take slot, promoting the bare clip to take 0 first."""
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
         entry.setdefault("takes", [])
         if not entry["takes"]:
@@ -369,7 +363,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
 def _commit_take(folder: Path, shot: int, beat: int, index: int,
                  name: str, secs: float | None) -> None:
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data[takes.key(shot, beat)]
         entry["takes"][index].update(file=name, secs=secs)
         entry["current"] = index
@@ -660,11 +654,7 @@ def _continuity_shots(targets: list[str]) -> set[int] | None:
 
 
 def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
-    try:
-        state = jobs.load(project_dir, job_id).get("state")
-    except (FileNotFoundError, OSError, ValueError):
-        return
-    if state == "cancelled":
+    if jobs.cancel_requested(project_dir, job_id):
         raise jobs.Cancelled(f"job {job_id} was cancelled; stopping between beats")
 
 

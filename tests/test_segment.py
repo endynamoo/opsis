@@ -110,5 +110,26 @@ class WriteChaptersTest(unittest.TestCase):
         self.assertEqual(segment.load_chapters(self.project), [])
 
 
+
+class CarryWorkspacesTest(unittest.TestCase):
+    """A part id is a position; after a re-split a workspace follows its text."""
+
+    OLD = [{"id": "ch01-p1", "chapter": "ch01", "from": 1, "to": 13},
+           {"id": "ch01-p2", "chapter": "ch01", "from": 14, "to": 26}]
+
+    def test_a_workspace_follows_the_part_with_the_same_paragraphs(self):
+        new = [{"id": "ch01-p1", "chapter": "ch01", "from": 1, "to": 6},
+               {"id": "ch01-p2", "chapter": "ch01", "from": 7, "to": 13},
+               {"id": "ch01-p3", "chapter": "ch01", "from": 14, "to": 26}]
+        kept, detached = segment.carry_workspaces(self.OLD, new, {"ch01-p2": "C:/w/b"})
+        self.assertEqual(kept, {"ch01-p3": "C:/w/b"})
+        self.assertEqual(detached, {})
+
+    def test_a_workspace_whose_paragraphs_changed_is_detached_not_repointed(self):
+        new = [{"id": "ch01-p1", "chapter": "ch01", "from": 1, "to": 26}]
+        kept, detached = segment.carry_workspaces(self.OLD, new, {"ch01-p1": "C:/w/a"})
+        self.assertEqual(kept, {})
+        self.assertEqual(detached, {"ch01-p1": "C:/w/a"})
+
 if __name__ == "__main__":
     unittest.main()

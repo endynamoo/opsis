@@ -113,9 +113,37 @@ def write_chapters(project: store.Project, chapters: list[dict],
          "paragraphs": len(c.get("paragraphs", []))}
         for c in chapters
     ]
+    old_parts = project.data.get("parts") or []
     project.data["parts"] = plan_all_parts(chapters, per_part)
+    project.data["workspaces"], detached = carry_workspaces(
+        old_parts, project.data["parts"], project.data.get("workspaces") or {})
+    if detached:
+        project.data["detached_workspaces"] = {
+            **(project.data.get("detached_workspaces") or {}), **detached}
     project.save()
     return path
+
+
+def carry_workspaces(old_parts: list[dict], new_parts: list[dict],
+                     workspaces: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """Re-key attached workspaces onto the new parts that cover the same text.
+
+    A part id is only a position (`ch01-p2`), so after a re-split the same id can
+    name different paragraphs. A workspace follows the part with the same chapter
+    and paragraph range; one whose range no longer exists is detached (its folder
+    is untouched) rather than left pointing at text it was never made from.
+    Returns (kept, detached), each part id -> folder.
+    """
+    span = {p["id"]: (p["chapter"], p["from"], p["to"]) for p in old_parts}
+    by_span = {(p["chapter"], p["from"], p["to"]): p["id"] for p in new_parts}
+    kept, detached = {}, {}
+    for part_id, folder in workspaces.items():
+        new_id = by_span.get(span.get(part_id))
+        if new_id is None:
+            detached[part_id] = folder
+        else:
+            kept[new_id] = folder
+    return kept, detached
 
 
 def load_chapters(project: store.Project) -> list[dict]:

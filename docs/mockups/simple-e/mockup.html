@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opsis — simple mode E: the contact sheet</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#141821; --panel2:#1a1f29; --line:#232a36; --line2:#2e3746;
+    --ink:#e9ecf2; --dim:#8f97a5; --dim2:#6b7482;
+    --acc:#8fb7ff; --ok:#7fe0a8; --warn:#ffb86b;
+    --r:8px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:#07080a;overflow:hidden;display:grid;place-items:center;
+       font:13px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);
+       -webkit-font-smoothing:antialiased}
+  button{font-family:inherit}
+  #app{width:1280px;height:720px;position:relative;overflow:hidden;background:var(--bg);
+       box-shadow:0 24px 90px #000b;display:flex;flex-direction:column}
+
+  /* ---------------- top bar ---------------- */
+  .bar{height:47px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px;
+       border-bottom:1px solid var(--line);background:#0e1116}
+  .bookt{display:flex;align-items:baseline;gap:10px;min-width:0}
+  .bookt b{font:400 15px/1 Georgia,"Iowan Old Style",serif;color:#f1f4f9;letter-spacing:.01em}
+  .bookt span{font-size:11.5px;color:var(--dim2);white-space:nowrap}
+  .barmeta{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap;
+           font:11px/1 ui-monospace,Consolas,monospace;color:var(--dim2);letter-spacing:.02em}
+  .barmeta i{font-style:normal;color:#333b48}
+
+  /* ---------------- chapter strip ---------------- */
+  .chapters{height:46px;flex:none;display:flex;align-items:stretch;gap:3px;padding:0 20px;
+            border-bottom:1px solid var(--line);background:#0b0e12;overflow:hidden}
+  .ch{position:relative;display:flex;align-items:center;gap:7px;padding:0 11px;border:0;
+      background:none;color:var(--dim);font:12px/1.2 "Segoe UI";cursor:pointer;
+      border-radius:6px 6px 0 0;white-space:nowrap;transition:color .13s,background .13s}
+  .ch:hover{color:#d2dae6;background:#12161d}
+  .ch.on{color:#eef3fa;background:#141a24}
+  .ch.on:after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;
+               background:var(--acc);border-radius:2px 2px 0 0}
+  .ch .c{font:10.5px/1 ui-monospace,Consolas,monospace;color:var(--dim2);background:#1a1f29;
+         padding:3px 5px;border-radius:4px}
+  .ch.on .c{color:var(--acc);background:#1a2233}
+
+  /* ---------------- filter row ---------------- */
+  .filters{height:47px;flex:none;display:flex;align-items:center;gap:10px;padding:0 24px;
+           border-bottom:1px solid var(--line);background:#0f1218}
+  .search{display:flex;align-items:center;gap:7px;width:246px;height:29px;padding:0 9px;
+          background:#12161d;border:1px solid var(--line);border-radius:7px;flex:none}
+  .search:focus-within{border-color:#33405a;background:#141922}
+  .search svg{flex:none;opacity:.6}
+  .search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);
+                font:12px/1 "Segoe UI"}
+  .search input::placeholder{color:#5b6373}
+  .chips{display:flex;align-items:center;gap:5px;min-width:0}
+  .chip{height:26px;padding:0 10px;display:flex;align-items:center;gap:6px;border:1px solid transparent;
+        border-radius:6px;background:none;color:var(--dim);font:12px/1 "Segoe UI";cursor:pointer;
+        white-space:nowrap;transition:color .13s,background .13s,border-color .13s}
+  .chip i{font:10.5px/1 ui-monospace,Consolas,monospace;font-style:normal;color:var(--dim2)}
+  .chip:hover{color:#d2dae6;background:#141922}
+  .chip.on{background:#1a2233;border-color:#2b3b57;color:#e9effb}
+  .chip.on i{color:var(--acc)}
+  .chip.warn i{color:var(--warn)}
+  .fcount{margin-left:auto;white-space:nowrap;font:11px/1 ui-monospace,Consolas,monospace;
+          color:var(--dim2);letter-spacing:.02em}
+
+  /* ---------------- the sheet ---------------- */
+  .grid{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;
+        grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;align-content:start;
+        padding:14px 24px 30px;scrollbar-width:thin;scrollbar-color:#2a3140 transparent}
+  .grid::-webkit-scrollbar{width:11px}
+  .grid::-webkit-scrollbar-thumb{background:#242b37;border-radius:6px;border:3px solid var(--bg)}
+  .grid::-webkit-scrollbar-track{background:transparent}
+
+  .pdiv{grid-column:1/-1;position:sticky;top:0;z-index:5;height:26px;margin-top:4px;
+        display:flex;align-items:center;gap:7px;padding:0 2px;background:var(--bg);
+        border-top:1px solid var(--line2);font:11px/1 ui-monospace,Consolas,monospace;
+        color:var(--dim2);letter-spacing:.03em}
+  .pdiv b{font-weight:600;color:#cbd4e1;letter-spacing:.05em}
+  .pdiv .sep{color:#333b48}
+  .pdiv em{margin-left:auto;font-style:normal;color:var(--dim2)}
+  .pdiv em u{text-decoration:none;color:var(--warn)}
+
+  .tile{position:relative;border-radius:8px;background:var(--panel);
+        cursor:pointer;transition:box-shadow .14s,background .14s}
+  .tile:hover{background:var(--panel2)}
+  .still{position:relative;aspect-ratio:16/9;background:#0b0e12;overflow:hidden;
+         border-radius:8px 8px 0 0}
+  .art{position:absolute;inset:0;transition:filter .2s,transform .4s ease}
+  .art:after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(115% 100% at 50% 0%,transparent 42%,rgba(0,0,0,.5) 100%),
+               repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px)}
+  .tile:hover .art{transform:scale(1.035)}
+
+  .tile[data-state="has"]{--edge:rgba(127,224,168,.5)}
+  .tile[data-state="none"]{--edge:rgba(255,255,255,.09)}
+  .tile[data-state="stopped"]{--edge:rgba(255,184,107,.72)}
+  .tile[data-state="rendering"]{--edge:rgba(143,183,255,.55)}
+  .still:after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+               border-radius:inherit;box-shadow:inset 0 0 0 1.5px var(--edge,transparent)}
+  .tile[data-state="none"] .art{filter:brightness(.58) saturate(.6)}
+  .tile[data-state="stopped"] .art{filter:brightness(.66) saturate(.72)}
+
+  .pick{position:absolute;left:6px;top:6px;z-index:4;width:16px;height:16px;padding:0;
+        border-radius:4px;border:1px solid rgba(255,255,255,.26);background:#0a0d1299;
+        opacity:.32;cursor:pointer;display:grid;place-items:center;
+        transition:opacity .12s,background .12s,border-color .12s}
+  .tile:hover .pick,.tile.sel .pick{opacity:1}
+  .tile.sel .pick{background:var(--acc);border-color:var(--acc)}
+  .tile.sel .pick:after{content:"";width:8px;height:4px;border-left:1.7px solid #0a1018;
+        border-bottom:1.7px solid #0a1018;transform:rotate(-45deg) translateY(-1px)}
+
+  .badge{position:absolute;right:6px;top:6px;z-index:3;height:17px;min-width:17px;padding:0 4px;
+         display:grid;place-items:center;border-radius:4px;background:#080b10d9;
+         font:600 10px/1 ui-monospace,Consolas,monospace;color:#a9e3c4;letter-spacing:.02em}
+  .badge.pct{background:var(--acc);color:#0a1018;font-weight:700}
+  .badge.stop{background:var(--warn);color:#1a1206;font-weight:700}
+
+  .prog{position:absolute;left:0;right:0;bottom:0;height:3px;z-index:3;background:#0000008c}
+  .prog i{display:block;height:100%;width:0;background:var(--acc);
+          box-shadow:0 0 9px rgba(143,183,255,.55);transition:width .45s linear}
+  .tile[data-state="rendering"] .prog i{animation:breathe 2.4s ease-in-out infinite}
+  .tile[data-state="stopped"] .prog i{background:var(--warn);box-shadow:none;opacity:.85}
+  @keyframes breathe{0%,100%{opacity:.45}50%{opacity:1}}
+
+  .cap{padding:7px 8px 8px;display:flex;flex-direction:column;gap:5px}
+  .line{margin:0;font:12px/1.38 "Segoe UI";color:#ccd3dd;white-space:nowrap;
+        overflow:hidden;text-overflow:ellipsis}
+  .tile[data-state="none"] .line,.tile[data-state="stopped"] .line{color:#959daa}
+  .cmeta{display:flex;align-items:center;gap:6px;font:10px/1 ui-monospace,Consolas,monospace;
+         color:#6d7684;letter-spacing:.04em}
+  .cmeta .rt{margin-left:auto;display:flex;align-items:center;gap:7px}
+  .cmeta .len{color:#98a0ac}
+  .cmeta .st{color:#6b7482}
+
+  .tile.sel{box-shadow:0 0 0 2px var(--acc),0 10px 26px #0008}
+  .tile.sel .line{color:#f0f5ff}
+  .tile.sel .cmeta .num{color:var(--acc)}
+
+  .ghost{grid-column:1/-1;padding:70px 0 0;text-align:center;color:var(--dim2);
+         font:12.5px/1.7 "Segoe UI"}
+  .ghost b{display:block;margin-bottom:8px;font:400 17px/1.3 Georgia,"Iowan Old Style",serif;
+           color:#cbd4e1}
+  .ghost a{color:var(--acc);cursor:pointer;text-decoration:none}
+  .more{grid-column:1/-1;margin-top:8px;padding:16px 0 6px;text-align:center;
+        font:10.5px/1.5 ui-monospace,Consolas,monospace;color:#4e5663;letter-spacing:.05em}
+
+  /* ---------------- footer ---------------- */
+  .foot{position:relative;height:60px;flex:none;display:flex;align-items:center;gap:16px;
+        padding:0 24px;border-top:1px solid var(--line);background:#0e1116}
+  .qline{position:absolute;left:0;right:0;top:-1px;height:2px;background:#0000}
+  .qline i{display:block;height:100%;width:0;background:var(--acc);opacity:.75;
+           transition:width .45s linear}
+  .booklink{display:flex;align-items:center;gap:8px;padding:6px 2px;border:0;background:none;
+            color:var(--dim);font:12px/1 "Segoe UI";cursor:pointer;white-space:nowrap}
+  .booklink b{font-weight:600;color:#c6cfdc}
+  .booklink span{color:var(--dim2);font-size:11.5px}
+  .booklink:hover,.booklink:hover b{color:#fff}
+  .fmid{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .fmid b{font-weight:600;color:#dfe6f2}
+  .fmid .sep{color:#333b48}
+  .fmid .hint{color:#5b6372;font-size:11px}
+  .primary{margin-left:auto;flex:none;background:var(--acc);color:#0a1018;border:0;border-radius:8px;
+           padding:11px 17px;font:650 13px/1 "Segoe UI";letter-spacing:.005em;cursor:pointer;
+           white-space:nowrap;transition:background .14s,color .14s}
+  .primary:hover{background:#a9c8ff}
+  .primary.ghost{background:#1a2130;color:#cfdcf3;box-shadow:inset 0 0 0 1px #2c3a54}
+  .primary.ghost:hover{background:#1e283a;color:#eaf2ff}
+  .primary[disabled]{background:#212a39;color:#7d8798;cursor:default;box-shadow:none}
+
+  /* ---------------- inspector ---------------- */
+  .insp{position:absolute;top:140px;right:0;bottom:0;width:424px;z-index:30;
+        display:flex;flex-direction:column;background:#0d1016;border-left:1px solid var(--line2);
+        box-shadow:-34px 0 70px #000a;transform:translateX(102%);
+        transition:transform .26s cubic-bezier(.22,.72,.24,1)}
+  .insp.on{transform:none}
+  .ihead{flex:none;display:flex;align-items:center;gap:9px;padding:14px 18px 11px}
+  .inum{font:600 12px/1 ui-monospace,Consolas,monospace;color:var(--acc);letter-spacing:.06em}
+  .ilen{font:11px/1 ui-monospace,Consolas,monospace;color:var(--dim2)}
+  .ictx{margin-left:auto;font:10.5px/1 ui-monospace,Consolas,monospace;color:#4e5663;
+        letter-spacing:.03em;white-space:nowrap}
+  .iclose{flex:none;width:24px;height:24px;margin-left:6px;display:grid;place-items:center;
+          border:0;border-radius:5px;background:none;color:var(--dim2);font-size:13px;cursor:pointer}
+  .iclose:hover{background:#1a1f29;color:var(--ink)}
+  .istill{position:relative;margin:0 18px;aspect-ratio:16/9;border-radius:8px;overflow:hidden;
+          background:#0b0e12;flex:none}
+  .istill .art{transition:none}
+  .istill:after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+                box-shadow:inset 0 0 0 1px var(--iedge,rgba(255,255,255,.07))}
+  .ibeats{flex:1;min-height:0;margin:14px 18px 0;overflow:hidden;
+          font:14px/1.74 Georgia,"Iowan Old Style",serif;color:#c9d0db}
+  .thead{flex:none;display:flex;align-items:baseline;gap:8px;padding:0 18px;margin-top:12px;
+         font-size:11.5px;color:var(--dim)}
+  .thead .th1{font-weight:600;color:#d4dce8}
+  .thead .th2{margin-left:auto;font:10.5px/1 ui-monospace,Consolas,monospace;color:var(--dim2)}
+  .trow{flex:none;display:flex;gap:7px;padding:8px 18px 0}
+  .tstill{position:relative;flex:1 1 0;min-width:0;max-width:92px;aspect-ratio:16/9;padding:0;
+          border-radius:6px;overflow:hidden;border:1px solid var(--line);background:#0b0e12;cursor:pointer}
+  .tstill:hover{border-color:#4a586f}
+  .tstill.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+  .tstill.empty{border:1px dashed var(--line2);cursor:default;display:grid;place-items:center}
+  .tstill.empty span{font:9.5px/1 ui-monospace,Consolas,monospace;color:#4e5663}
+  .tnum{position:absolute;left:4px;bottom:3px;z-index:2;font:9.5px/1 ui-monospace,Consolas,monospace;
+        color:#e2e9f4;background:#000000ad;padding:2px 4px;border-radius:3px}
+  .tstill.on .tnum{background:var(--acc);color:#0a1018}
+  .tinf{position:absolute;right:4px;top:4px;z-index:2;font:9px/1 ui-monospace,Consolas,monospace;
+        color:var(--acc);background:#080b10d0;padding:2px 4px;border-radius:3px}
+  .ifoot{flex:none;display:flex;align-items:center;gap:10px;padding:14px 18px 16px}
+  .ifoot .primary{margin-left:0;padding:11px 15px}
+  .ikeys{margin-left:auto;font:10px/1.4 ui-monospace,Consolas,monospace;color:#4e5663;
+         text-align:right;white-space:nowrap}
+
+  /* ---------------- book overlay ---------------- */
+  .veil{position:absolute;inset:0;z-index:40;display:none;place-items:center;
+        background:rgba(6,8,11,.74)}
+  .veil.on{display:grid}
+  .bookcard{width:672px;background:#0f131a;border:1px solid var(--line2);border-radius:12px;
+            box-shadow:0 30px 90px #000b;overflow:hidden}
+  .bh{padding:19px 22px 15px;border-bottom:1px solid var(--line);
+      display:flex;align-items:flex-end;gap:14px}
+  .bh h2{margin:0;font:400 21px/1.2 Georgia,"Iowan Old Style",serif;color:#f2f5fa}
+  .bh p{margin:3px 0 0;font:11px/1.4 ui-monospace,Consolas,monospace;color:var(--dim2)}
+  .bh .film{margin-left:auto;text-align:right;font:10.5px/1.6 ui-monospace,Consolas,monospace;
+            color:var(--dim2);white-space:nowrap}
+  .bh .film b{display:block;font-weight:600;color:#b7c0cd}
+  .chlist{padding:7px}
+  .chrow{width:100%;display:grid;grid-template-columns:1fr auto 104px;align-items:center;gap:14px;
+         padding:10px 12px;border:0;border-radius:7px;background:none;color:#c4cdda;
+         font:13px/1.25 "Segoe UI";text-align:left;cursor:pointer}
+  .chrow:hover{background:#141a23;color:#eef4ff}
+  .chrow.on{background:#151d2b;color:#f0f6ff}
+  .chrow .nm{display:flex;align-items:center;gap:8px;min-width:0}
+  .chrow .dot{width:5px;height:5px;border-radius:50%;background:var(--acc);opacity:0;flex:none}
+  .chrow.on .dot{opacity:1}
+  .chrow .c{font:11px/1 ui-monospace,Consolas,monospace;color:var(--dim2);white-space:nowrap}
+  .chrow .bw{height:3px;border-radius:2px;background:#1c2330;overflow:hidden}
+  .chrow .bw i{display:block;height:100%;background:var(--ok);opacity:.7}
+  .bfoot{display:flex;align-items:center;gap:12px;padding:13px 22px;border-top:1px solid var(--line)}
+  .bfoot .keys{margin-left:auto;font:10px/1 ui-monospace,Consolas,monospace;color:#4e5663}
+  .outline{background:none;border:1px solid var(--line2);border-radius:7px;color:#b9c3d1;
+           padding:9px 13px;font:600 12px/1 "Segoe UI";cursor:pointer}
+  .outline:hover{border-color:#46536b;color:#e6edf8}
+
+  /* ---------------- drop ---------------- */
+  #drop{position:absolute;inset:0;z-index:50;display:none;place-items:center;background:var(--bg)}
+  #drop.on{display:grid}
+  .splash{display:flex;flex-direction:column;align-items:center;text-align:center}
+  .brand{font:600 11px/1 "Segoe UI";letter-spacing:.3em;text-transform:uppercase;color:#c3cbd8}
+  .brand .m{color:var(--acc);letter-spacing:0;margin-right:6px}
+  .kicker{margin:14px 0 24px;font:400 17px/1.4 Georgia,"Iowan Old Style",serif;color:var(--dim)}
+  .dz{width:620px;height:300px;border:1px dashed rgba(143,183,255,.32);border-radius:16px;
+      background:radial-gradient(70% 80% at 50% 4%,rgba(143,183,255,.06),transparent 70%),#111519;
+      color:var(--ink);cursor:pointer;display:flex;flex-direction:column;align-items:center;
+      justify-content:center;gap:5px;transition:border-color .15s,background .15s}
+  .dz:hover{border-color:rgba(143,183,255,.6);
+            background:radial-gradient(70% 80% at 50% 4%,rgba(143,183,255,.1),transparent 70%),#131820}
+  .dz-t{margin-top:14px;font:400 30px/1.2 Georgia,"Iowan Old Style",serif;color:#f2f5fa}
+  .dz-s{margin-top:9px;font-size:12.5px;color:var(--dim)}
+  .dz-b{margin-top:18px;font:600 11px/1 "Segoe UI";letter-spacing:.12em;text-transform:uppercase;
+        color:var(--acc)}
+  .last{margin:22px 0 0;font-size:11.5px;color:#4e5663}
+  .last b{font-weight:600;color:#7f8897}
+  .last em{margin-left:9px;font-style:normal;color:#5f6877}
+  .ingest{position:absolute;inset:0;z-index:2;display:none;place-items:center;background:#0c0f14}
+  .ingest.on{display:grid}
+  .ing-in{width:400px;text-align:center}
+  .ing-t{margin:0;font:400 17px/1.45 Georgia,"Iowan Old Style",serif;color:#dde4ef}
+  .ing-t b{font-weight:400;color:#fff}
+  .ing-bar{height:2px;margin:20px 0 11px;border-radius:2px;background:#1e2430;overflow:hidden}
+  .ing-bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s linear}
+  .ing-s{margin:0;font:11px/1.5 ui-monospace,Consolas,monospace;color:#5b6372;letter-spacing:.02em}
+
+  /* ---------------- stills: painted, no assets ---------------- */
+  .a1{background:
+    radial-gradient(42% 32% at 28% 20%,rgba(255,214,166,.44),transparent 68%),
+    radial-gradient(30% 20% at 64% 74%,rgba(206,178,136,.28),transparent 72%),
+    linear-gradient(168deg,#38372f,#1e2022 62%,#101216)}
+  .a2{background:
+    radial-gradient(circle at 50% 48%,rgba(240,246,255,.95) 0 1.2%,transparent 2.6%),
+    repeating-conic-gradient(from 0deg at 50% 48%,rgba(190,210,228,.16) 0 2deg,transparent 2deg 15deg),
+    radial-gradient(circle at 50% 48%,transparent 27%,rgba(208,222,236,.46) 27.6% 28.3%,transparent 29%),
+    linear-gradient(180deg,#242b34,#0e1216)}
+  .a3{background:
+    repeating-linear-gradient(180deg,rgba(190,215,230,.10) 0 1px,transparent 1px 7px) 0 58%/100% 40% no-repeat,
+    linear-gradient(180deg,#20262c 0 54%,#2b3540 54.4%,#1a2128 100%),
+    radial-gradient(50% 30% at 38% 70%,rgba(120,150,170,.22),transparent 70%)}
+  .a4{background:
+    radial-gradient(circle at 54% 44%,#fff 0 1.5%,rgba(214,232,255,.9) 4%,rgba(143,183,255,.32) 12%,transparent 30%),
+    linear-gradient(96deg,transparent 50%,rgba(220,235,255,.09) 52%,transparent 56%),
+    linear-gradient(180deg,#141821,#080a0d)}
+  .a5{background:
+    linear-gradient(94deg,transparent 0 31%,rgba(240,232,216,.26) 31% 61%,transparent 61%),
+    repeating-linear-gradient(180deg,transparent 0 9px,rgba(40,38,34,.4) 9px 10px) 31% 18%/30% 72% no-repeat,
+    linear-gradient(180deg,#23241f,#101114)}
+  .a6{background:
+    radial-gradient(26% 44% at 72% 26%,rgba(206,224,242,.24),transparent 72%),
+    linear-gradient(90deg,transparent 49.2%,rgba(220,232,246,.2) 49.2% 51%,transparent 51%),
+    repeating-linear-gradient(90deg,rgba(200,215,230,.08) 0 1px,transparent 1px 34px),
+    linear-gradient(180deg,#222a34 0 62%,#1a222b 62.4%,#11161c 100%)}
+  .a7{background:
+    repeating-radial-gradient(circle at 50% 50%,rgba(206,222,236,.26) 0 1.5px,transparent 1.5px 9px) 50% 50%/62% 82% no-repeat,
+    linear-gradient(150deg,#262e36,#0d1115)}
+  .a8{background:
+    radial-gradient(46% 40% at 46% 28%,#ffe7c0 0 3%,rgba(240,190,120,.48) 9%,rgba(160,120,70,.18) 26%,transparent 52%),
+    linear-gradient(180deg,#1a1c1f,#0a0c0f)}
+  .a9{background:
+    radial-gradient(30% 11% at 44% 58%,rgba(12,16,20,.95) 0 55%,transparent 78%),
+    radial-gradient(46% 13% at 44% 53%,rgba(170,196,210,.34),transparent 76%),
+    linear-gradient(174deg,#252c33 0 56%,#181e24 56.4%,#0e1216 100%),
+    radial-gradient(28% 11% at 22% 58%,rgba(190,210,225,.22),transparent 70%)}
+  .a10{background:
+    linear-gradient(90deg,transparent 0 40%,rgba(232,242,255,.34) 40% 50%,transparent 50%),
+    linear-gradient(180deg,#222731,#0c0f14)}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header class="bar">
+    <div class="bookt"><b>Faraday Researches</b><span>Michael Faraday</span></div>
+    <div class="barmeta"><span>191 parts</span><i>·</i><span>4,202 scenes</span><i>·</i><span>film 6:53 · 111 MB</span></div>
+  </header>
+
+  <nav class="chapters" id="chapters"></nav>
+
+  <div class="filters">
+    <label class="search">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <circle cx="5" cy="5" r="3.5" stroke="#8f97a5"/><path d="M7.7 7.7 10.8 10.8" stroke="#8f97a5" stroke-linecap="round"/>
+      </svg>
+      <input id="q" placeholder="find a scene or a line" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="chips" id="chips"></div>
+    <div class="fcount" id="fcount"></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <footer class="foot">
+    <button class="booklink" id="booklink" title="the book: chapters, and where a book comes in">
+      ‹ <b>Faraday Researches</b> <span>chapters</span>
+    </button>
+    <div class="fmid" id="fmid"></div>
+    <button class="primary ghost" id="go">Pick the next 4 to render</button>
+    <div class="qline" id="qline"><i></i></div>
+  </footer>
+
+  <aside class="insp" id="insp"></aside>
+
+  <div class="veil" id="book">
+    <div class="bookcard">
+      <div class="bh">
+        <div>
+          <h2>Faraday Researches</h2>
+          <p>Michael Faraday · 191 parts · 4,202 scenes</p>
+        </div>
+        <div class="film"><b>film 6:53 · 111 MB</b>5 beats hold a still</div>
+      </div>
+      <div class="chlist" id="chlist"></div>
+      <div class="bfoot">
+        <button class="outline" id="dropbook">Drop another book…</button>
+        <span class="keys">esc closes</span>
+      </div>
+    </div>
+  </div>
+
+  <section id="drop">
+    <div class="splash">
+      <div class="brand"><span class="m">◗</span>Opsis</div>
+      <p class="kicker">A book in, a film out.</p>
+      <button class="dz" id="choose">
+        <span class="dz-t">Drop the book</span>
+        <span class="dz-s">PDF, EPUB, DOCX, a scan, or plain text</span>
+        <span class="dz-b">Choose a file…</span>
+      </button>
+      <p class="last">Last read: <b>Faraday Researches</b> · 191 parts · 4,202 scenes<em>⏎ opens it</em></p>
+    </div>
+    <div class="ingest" id="ingest">
+      <div class="ing-in">
+        <p class="ing-t">Reading <b>Faraday Researches</b>…</p>
+        <div class="ing-bar"><i id="ingbar"></i></div>
+        <p class="ing-s" id="ings">page 0 of 412</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+<script>
+(function(){
+"use strict";
+
+var $ = function(s){ return document.querySelector(s); };
+
+/* ---------- data (mock, but the shape is the real one) ---------- */
+var CH = [
+  {name:"Front matter",               parts:28,  filmed:0},
+  {name:"I. Voltaic Electricity.",    parts:1,   filmed:1},
+  {name:"II. Ordinary Electricity.",  parts:6,   filmed:4},
+  {name:"III. Magneto-Electricity.",  parts:1,   filmed:1},
+  {name:"IV. Thermo-Electricity.",    parts:1,   filmed:0},
+  {name:"V. Animal Electricity.",     parts:154, filmed:38}
+];
+
+var PARTS = [
+  { p:60, page:60, shots:[
+    {n:1, len:9,  beats:3, takes:3, art:5,  line:"The laboratory at the Royal Institution, benches cleared, one lamp burning."},
+    {n:2, len:22, beats:3, takes:2, art:3,  line:"A torpedo lies half-buried in a tray of seawater, breathing."},
+    {n:3, len:14, beats:2, takes:4, art:1,  line:"Faraday's hand hovers above the fish, not touching it."},
+    {n:4, len:31, beats:3, takes:2, art:1,  line:"Two copper wires are laid along the tray, a hand's width apart."},
+    {n:5, len:11, beats:2, takes:5, art:2,  line:"The galvanometer needle swings, holds, and falls back."},
+    {n:6, len:18, beats:3, takes:3, art:2,  line:"One contact at the fish's back; the needle jumps again."},
+    {n:7, len:26, beats:3, takes:1, art:5,  line:"He writes the reading down, then the time beside it."},
+    {n:8, len:7,  beats:2, takes:0, art:8,  line:"The lamp is moved closer to the tray."},
+    {n:9, len:35, beats:3, takes:0, art:3,  r:62, line:"Seawater clouds where the fish has stirred the sand."},
+    {n:10,len:12, beats:2, takes:2, art:3,  line:"The fish is lifted, weighed, and set back in the water."},
+    {n:11,len:19, beats:4, takes:0, art:1,  line:"A second tray, colder, brought in from the passage."},
+    {n:12,len:24, beats:3, takes:3, art:5,  line:"Faraday reads the earlier page aloud to no one."},
+    {n:13,len:16, beats:2, takes:1, art:2,  line:"The needle's reflection in the brass rim of the dial."},
+    {n:14,len:41, beats:3, takes:4, art:6,  line:"The whole bench in one frame: tray, wires, dial, notebook."},
+    {n:15,len:8,  beats:2, takes:0, art:10, line:"A door closes somewhere off camera."},
+    {n:16,len:21, beats:3, takes:2, art:2,  line:"The wires are reversed; the needle swings the other way."},
+    {n:17,len:13, beats:2, takes:1, art:5,  line:"Ink, then sand, then the page turned."},
+    {n:18,len:29, beats:4, takes:3, art:9,  line:"A gymnotus in a wooden trough, four feet of it, still."},
+    {n:19,len:6,  beats:2, takes:0, art:9,  stop:4, line:"Its tail moves once."},
+    {n:20,len:17, beats:3, takes:2, art:1,  line:"Hands testing the water's temperature with a finger."},
+    {n:21,len:23, beats:2, takes:0, art:2,  line:"The battery is disconnected and the room goes quiet."},
+    {n:22,len:10, beats:3, takes:1, art:8,  line:"The tray is carried out; the lamp stays on."}
+  ]},
+  { p:61, page:61, shots:[
+    {n:1, len:12, beats:2, takes:3, art:6,  line:"Morning: shutters open on Albemarle Street."},
+    {n:2, len:25, beats:3, takes:2, art:1,  line:"A copper plate is cleaned with chalk until it shines."},
+    {n:3, len:9,  beats:2, takes:0, art:3,  line:"The plate is set in the trough at the fish's head."},
+    {n:4, len:18, beats:3, takes:4, art:9,  line:"The gymnotus turns, slowly, to face the plate."},
+    {n:5, len:33, beats:2, takes:2, art:4,  line:"A spark taken from the fish's back and drawn off by wire."},
+    {n:6, len:14, beats:2, takes:0, art:4,  line:"The spark again, longer, caught between two points."},
+    {n:7, len:20, beats:3, takes:3, art:8,  line:"Faraday's face, lit from below by the discharge."},
+    {n:8, len:8,  beats:2, takes:0, art:5,  line:"The room after the flash: darker than before."},
+    {n:9, len:27, beats:4, takes:2, art:2,  line:"He counts the discharges aloud, one to twelve."},
+    {n:10,len:16, beats:2, takes:1, art:3,  line:"The fish is fed; the water is changed."},
+    {n:11,len:11, beats:2, takes:0, art:5,  line:"A notebook page of figures, columns, no words."},
+    {n:12,len:30, beats:3, takes:3, art:9,  line:"The trough is tipped, refilled, and set level again."},
+    {n:13,len:7,  beats:2, takes:0, art:10, line:"A wet footprint on the floorboards."},
+    {n:14,len:22, beats:3, takes:2, art:1,  line:"Two assistants hold the wires clear of the water."},
+    {n:15,len:15, beats:2, takes:1, art:2,  line:"The dial is tapped; the needle settles at zero."},
+    {n:16,len:38, beats:3, takes:4, art:6,  line:"The bench at dusk, apparatus half-dismantled, one light."},
+    {n:17,len:10, beats:2, takes:0, art:6,  line:"A hand wipes the lens; the room sharpens."},
+    {n:18,len:19, beats:3, takes:2, art:3,  line:"The torpedo is returned to the sea in a bucket."},
+    {n:19,len:13, beats:2, takes:0, art:1,  line:"A last look at the empty tray."},
+    {n:20,len:24, beats:4, takes:3, art:5,  line:"Faraday closes the notebook and holds it shut."},
+    {n:21,len:12, beats:2, takes:1, art:10, line:"The corridor, gaslight, footsteps going away."},
+    {n:22,len:9,  beats:3, takes:2, art:8,  r:8, line:"The lamp is turned down, not out."}
+  ]}
+];
+
+var NEXT_A = [
+  "The wire is brought to the poles; the needle moves once and settles.",
+  "He repeats the contact, slower, and writes the second reading down.",
+  "The camera holds on the hands, not the instrument.",
+  "Nothing in the frame moves except the water.",
+  "A cut to the notebook: one line, struck through, rewritten.",
+  "The sound is the room — a chair, a breath, the lamp."
+];
+var NEXT_B = [
+  "Then the plate is lifted clear and set face down on the bench.",
+  "The reading is taken twice; the two agree.",
+  "He waits, which is most of the work.",
+  "The lamp is not moved again for the rest of the shot.",
+  "A hand enters frame, does one thing, and leaves.",
+  "The water settles before the cut."
+];
+
+/* ---------- state ---------- */
+var chapter = 5, filter = "all", q = "", sel = {}, inspKey = null, tick = null;
+var WORKER = { "60.09": 1, "61.22": 1 };   /* the two the GPU already has */
+
+function keyOf(p,s){ return p.p + "." + (s.n < 10 ? "0" : "") + s.n; }
+function fmt(sec){
+  var m = Math.floor(sec/60), s = sec%60;
+  return m + ":" + (s<10?"0":"") + s;
+}
+function state(s){
+  if (s.r != null) return "rendering";
+  if (s.stop != null) return "stopped";
+  return s.takes > 0 ? "has" : "none";
+}
+function eachShot(fn){
+  PARTS.forEach(function(p){ p.shots.forEach(function(s){ fn(s,p); }); });
+}
+function findShot(k){
+  var out = null;
+  eachShot(function(s,p){ if (keyOf(p,s) === k) out = {s:s,p:p}; });
+  return out;
+}
+function shotPart(s){
+  var p = PARTS[0];
+  eachShot(function(x,pp){ if (x === s) p = pp; });
+  return p;
+}
+function partLen(p){
+  var t = 0; p.shots.forEach(function(s){ t += s.len; }); return t;
+}
+function partHoles(p){
+  var t = 0; p.shots.forEach(function(s){
+    var st = state(s); if (st === "none" || st === "stopped") t++;
+  }); return t;
+}
+function matches(s){
+  var st = state(s);
+  if (filter === "none" && !(st === "none" || st === "stopped")) return false;
+  if (filter === "has" && st !== "has") return false;
+  if (filter === "rendering" && st !== "rendering") return false;
+  if (q){
+    var t = (keyOf(shotPart(s), s) + " " + s.line).toLowerCase();
+    if (t.indexOf(q.toLowerCase()) < 0) return false;
+  }
+  return true;
+}
+function selectedKeys(){ return Object.keys(sel); }
+
+/* ---------- chrome ---------- */
+function renderChapters(){
+  var h = "";
+  CH.forEach(function(c,i){
+    h += '<button class="ch' + (i===chapter?" on":"") + '" data-ch="' + i + '">' +
+         '<span>' + c.name + '</span><span class="c">' + c.parts + '</span></button>';
+  });
+  $("#chapters").innerHTML = h;
+}
+
+function counts(){
+  var c = {all:0, none:0, has:0, rendering:0};
+  eachShot(function(s){
+    var st = state(s);
+    c.all++;
+    if (st === "none" || st === "stopped") c.none++;
+    if (st === "has") c.has++;
+    if (st === "rendering") c.rendering++;
+  });
+  return c;
+}
+
+function renderFilters(){
+  var c = counts();
+  var chips = [
+    ["all","all",c.all],
+    ["none","needs a take",c.none],
+    ["has","has a take",c.has],
+    ["rendering","rendering",c.rendering]
+  ];
+  var h = "";
+  chips.forEach(function(x){
+    h += '<button class="chip' + (filter===x[0]?" on":"") + (x[0]==="none"?" warn":"") +
+         '" data-f="' + x[0] + '">' + x[1] + ' <i>' + x[2] + '</i></button>';
+  });
+  $("#chips").innerHTML = h;
+
+  var shown = 0, n = 0;
+  PARTS.forEach(function(p){
+    p.shots.forEach(function(s){ if (matches(s)){ shown += s.len; n++; } });
+  });
+  $("#fcount").textContent = n + (n===1?" scene":" scenes") + " · " + fmt(shown) + " of film";
+}
+
+/* ---------- the sheet ---------- */
+function tileHTML(s,p){
+  var st = state(s), k = keyOf(p,s), badge = "";
+  if (st === "rendering") badge = '<span class="badge pct">' + Math.round(s.r) + "%</span>";
+  else if (st === "stopped") badge = '<span class="badge stop">' + s.stop + "%</span>";
+  else if (s.takes > 0) badge = '<span class="badge">' + s.takes + "</span>";
+
+  var meta = '<span class="num">' + k + "</span>";
+  meta += '<span class="rt">';
+  if (st === "none") meta += '<span class="st">no take</span>';
+  if (st === "stopped") meta += '<span class="st">stopped</span>';
+  if (st === "rendering") meta += '<span class="st">rendering</span>';
+  meta += '<span class="len">' + s.len + " s</span></span>";
+
+  return '<article class="tile' + (sel[k]?" sel":"") + '" data-k="' + k + '" data-state="' + st + '">' +
+    '<div class="still">' +
+      '<div class="art a' + s.art + '"></div>' +
+      '<button class="pick" aria-label="select ' + k + '"></button>' +
+      badge +
+      '<div class="prog"><i style="width:' + (st==="rendering"?s.r:st==="stopped"?s.stop:0) + '%"></i></div>' +
+    '</div>' +
+    '<div class="cap">' +
+      '<p class="line">' + s.line + "</p>" +
+      '<div class="cmeta">' + meta + "</div>" +
+    "</div>" +
+  "</article>";
+}
+
+function dividerHTML(p, shown){
+  var holes = partHoles(p);
+  var txt = (shown === p.shots.length) ? shown + " scenes" : shown + " of " + p.shots.length + " scenes";
+  return '<div class="pdiv">' +
+    "<b>part " + p.p + "</b>" +
+    '<span class="sep">·</span><span>page ' + p.page + "</span>" +
+    '<span class="sep">·</span><span>' + txt + "</span>" +
+    "<em>" + fmt(partLen(p)) + " · " +
+      (holes ? "<u>" + holes + " without a take</u>" : "every scene has a take") +
+    "</em></div>";
+}
+
+function renderGrid(reset){
+  var g = $("#grid");
+  var keep = g.scrollTop;
+  var h = "";
+
+  if (chapter !== 5){
+    var c = CH[chapter];
+    h = '<div class="ghost"><b>' + c.name + "</b>" +
+        c.parts + " parts · " + (c.parts*22).toLocaleString("en-US") + " scenes<br>" +
+        "This sheet carries chapter V only. The strip is always the same six.<br><br>" +
+        '<a data-back="1">Back to V. Animal Electricity.</a></div>';
+    g.innerHTML = h;
+    g.scrollTop = 0;
+    return;
+  }
+
+  var any = false;
+  PARTS.forEach(function(p){
+    var rows = "", shown = 0;
+    p.shots.forEach(function(s){
+      if (matches(s)){ rows += tileHTML(s,p); shown++; }
+    });
+    if (!shown) return;
+    any = true;
+    h += dividerHTML(p, shown) + rows;
+  });
+
+  if (!any){
+    h = '<div class="ghost"><b>Nothing here.</b>' +
+        "No scene in this chapter answers to that." +
+        '<br><br><a data-clear="1">Clear the search and the filter.</a></div>';
+  } else {
+    h += '<div class="more">part 62 onward — 152 more parts, ' +
+         (152*22).toLocaleString("en-US") + " scenes, loaded the same way</div>";
+  }
+
+  g.innerHTML = h;
+  g.scrollTop = reset ? 0 : keep;
+}
+
+/* ---------- footer ---------- */
+function renderFoot(){
+  var n = selectedKeys().length;
+  var rendering = 0;
+  eachShot(function(s){ if (state(s) === "rendering") rendering++; });
+
+  var mid = "";
+  if (n){
+    var secs = 0;
+    selectedKeys().forEach(function(k){
+      var f = findShot(k);
+      if (f) secs += f.s.len;
+    });
+    mid = "<b>" + n + (n===1?" scene":" scenes") + " selected</b>" +
+          '<span class="sep">·</span>' + fmt(secs) + " of film" +
+          '<span class="sep">·</span>about ' + (n*6) + " minutes on the worker" +
+          '<span class="sep">·</span><span class="hint">esc clears</span>';
+  } else if (rendering){
+    mid = "<b>" + rendering + " rendering now</b>" +
+          '<span class="sep">·</span>the rest wait in order' +
+          '<span class="sep">·</span><span class="hint">⏎ picks the next 4</span>';
+  } else {
+    mid = "<b>" + counts().none + " scenes here need a take</b>" +
+          '<span class="sep">·</span>tick a square to choose' +
+          '<span class="sep">·</span><span class="hint">⏎ picks the next 4</span>';
+  }
+  $("#fmid").innerHTML = mid;
+
+  var go = $("#go");
+  if (n){
+    go.className = "primary";
+    go.textContent = "Render " + n + (n===1?" scene":" scenes") + " · about " + (n*6) + " minutes";
+  } else {
+    go.className = "primary ghost";
+    go.textContent = "Pick the next 4 to render";
+  }
+
+  var w = 0, cnt = 0;
+  eachShot(function(s){ if (state(s) === "rendering"){ w += s.r; cnt++; } });
+  $("#qline").firstElementChild.style.width = cnt ? (w/cnt) + "%" : "0%";
+}
+
+/* ---------- inspector ---------- */
+var bigTake = null;
+
+function openInspector(k){
+  var f = findShot(k);
+  if (!f) return;
+  inspKey = k;
+  bigTake = f.s.takes > 0 ? f.s.takes : null;
+  drawInspector();
+  $("#insp").classList.add("on");
+}
+
+function takeArt(s, n){ return ((s.art + n*3 - 1) % 10) + 1; }
+
+function drawInspector(){
+  var f = findShot(inspKey);
+  if (!f) return;
+  var s = f.s, p = f.p, st = state(s);
+  var shown = bigTake ? takeArt(s, bigTake) : s.art;
+  var para = s.line + " " + NEXT_A[(s.n + p.p) % 6] + " " + NEXT_B[(s.n*2 + p.p) % 6];
+
+  var takes = "";
+  var max = Math.min(s.takes, 4);
+  for (var i = 0; i < max; i++){
+    var on = (bigTake === i + 1) ? " on" : "";
+    takes += '<button class="tstill' + on + '" data-take="' + (i+1) + '">' +
+      '<span class="art a' + takeArt(s, i+1) + '"></span>' +
+      '<span class="tnum">' + (i+1) + "</span>" +
+      (on ? '<span class="tinf">in film</span>' : "") +
+    "</button>";
+  }
+  if (!max){
+    takes = '<div class="tstill empty"><span>no take</span></div>' +
+            '<div class="tstill empty"><span></span></div>' +
+            '<div class="tstill empty"><span></span></div>' +
+            '<div class="tstill empty"><span></span></div>';
+  }
+
+  var primary, disabled = false;
+  if (st === "rendering"){ primary = "Rendering · " + Math.round(s.r) + "%"; disabled = true; }
+  else if (s.takes > 0) primary = "Render another take · about 6 minutes";
+  else if (st === "stopped") primary = "Try again · about 6 minutes";
+  else primary = "Render this scene · about 6 minutes";
+
+  var edge = s.takes > 0 ? "rgba(127,224,168,.55)" : "rgba(255,255,255,.1)";
+  $("#insp").innerHTML =
+    '<div class="ihead">' +
+      '<span class="inum">' + keyOf(p,s) + "</span>" +
+      '<span class="ilen">' + s.len + " s · " + s.beats + " beats</span>" +
+      '<span class="ictx">part ' + p.p + " · page " + p.page + "</span>" +
+      '<button class="iclose" id="iclose" title="close (esc)">✕</button>' +
+    "</div>" +
+    '<div class="istill" style="--iedge:' + edge + '">' +
+      '<div class="art a' + shown + '"></div>' +
+      '<div class="prog"><i style="width:' + (st==="rendering"?s.r:0) + '%"></i></div>' +
+    "</div>" +
+    '<p class="ibeats">' + para + "</p>" +
+    '<div class="thead"><span class="th1">' +
+      (s.takes ? s.takes + (s.takes===1?" take":" takes") : "no takes yet") +
+    '</span><span class="th2">' +
+      (s.takes ? "take " + bigTake + " in the film" : "the film holds the last frame") +
+    "</span></div>" +
+    '<div class="trow" id="trow">' + takes + "</div>" +
+    '<div class="ifoot">' +
+      '<button class="primary" id="irender"' + (disabled?" disabled":"") + ">" + primary + "</button>" +
+      '<div class="ikeys">⏎ ' + (st==="rendering"?"waiting":"render") + "<br>esc close</div>" +
+    "</div>";
+}
+
+function closeInspector(){
+  inspKey = null;
+  bigTake = null;
+  $("#insp").classList.remove("on");
+}
+
+/* ---------- actions ---------- */
+function pickNext(){
+  sel = {};
+  var picked = 0;
+  PARTS.forEach(function(p){
+    p.shots.forEach(function(s){
+      if (picked < 4 && state(s) === "none"){ sel[keyOf(p,s)] = 1; picked++; }
+    });
+  });
+  closeInspector();
+  renderGrid(false);
+  renderFoot();
+}
+
+function startQueue(keys){
+  keys.forEach(function(k){
+    var f = findShot(k);
+    if (!f) return;
+    f.s.r = 2;
+    f.s.stop = null;
+  });
+  if (!tick) tick = setInterval(step, 650);
+}
+
+function step(){
+  var finished = false, any = false;
+  eachShot(function(s,p){
+    if (s.r == null || WORKER[keyOf(p,s)]) return;
+    any = true;
+    s.r += 4 + Math.round(Math.random()*5);
+    if (s.r >= 100){ s.r = null; s.takes += 1; finished = true; }
+  });
+  if (!any){ clearInterval(tick); tick = null; }
+  if (finished){ renderGrid(false); renderFoot(); if (inspKey) drawInspector(); }
+  else {
+    eachShot(function(s,p){
+      if (s.r == null) return;
+      var el = document.querySelector('.tile[data-k="' + keyOf(p,s) + '"]');
+      if (el){
+        var bar = el.querySelector(".prog i"), badge = el.querySelector(".badge");
+        if (bar) bar.style.width = s.r + "%";
+        if (badge) badge.textContent = Math.round(s.r) + "%";
+      }
+      if (inspKey === keyOf(p,s)){
+        var ib = $("#insp .prog i"), btn = $("#irender");
+        if (ib) ib.style.width = s.r + "%";
+        if (btn) btn.textContent = "Rendering · " + Math.round(s.r) + "%";
+      }
+    });
+    renderFoot();
+  }
+}
+
+function primary(){
+  if (inspKey){
+    var f = findShot(inspKey);
+    if (!f || state(f.s) === "rendering") return;
+    f.s.r = 2; f.s.stop = null;
+    drawInspector();
+    if (!tick) tick = setInterval(step, 650);
+    return;
+  }
+  var keys = selectedKeys();
+  if (keys.length){
+    sel = {};
+    startQueue(keys);
+    renderGrid(false);
+    renderFoot();
+  } else {
+    pickNext();
+  }
+}
+
+/* ---------- book ---------- */
+function renderBook(){
+  var h = "";
+  CH.forEach(function(c,i){
+    var pct = c.parts ? Math.round(c.filmed / c.parts * 100) : 0;
+    h += '<button class="chrow' + (i===chapter?" on":"") + '" data-bch="' + i + '">' +
+      '<span class="nm"><span class="dot"></span>' + c.name + "</span>" +
+      '<span class="c">' + c.parts + (c.parts===1?" part":" parts") +
+        (c.filmed?" · "+c.filmed+" filmed":"") + "</span>" +
+      '<span class="bw"><i style="width:' + pct + '%"></i></span>' +
+    "</button>";
+  });
+  $("#chlist").innerHTML = h;
+}
+function openBook(){ renderBook(); $("#book").classList.add("on"); }
+function closeBook(){ $("#book").classList.remove("on"); }
+
+/* ---------- drop ---------- */
+var dropping = false;
+function showDrop(){ $("#drop").classList.add("on"); }
+
+function ingest(){
+  if (dropping) return;
+  dropping = true;
+  var bar = $("#ingbar"), sub = $("#ings");
+  $("#ingest").classList.add("on");
+  var page = 0, pages = 412;
+  var iv = setInterval(function(){
+    page += 37;
+    if (page > pages) page = pages;
+    bar.style.width = (page/pages*100) + "%";
+    sub.textContent = "page " + page + " of " + pages + " · 191 parts · 22 scenes each";
+    if (page >= pages){
+      clearInterval(iv);
+      setTimeout(function(){
+        dropping = false;
+        $("#ingest").classList.remove("on");
+        $("#drop").classList.remove("on");
+        render();
+      }, 320);
+    }
+  }, 90);
+}
+
+/* ---------- wiring ---------- */
+function render(){
+  renderChapters();
+  renderFilters();
+  renderGrid(false);
+  renderFoot();
+}
+
+$("#chapters").addEventListener("click", function(e){
+  var b = e.target.closest(".ch");
+  if (!b) return;
+  var i = +b.getAttribute("data-ch");
+  if (i === chapter) return;
+  chapter = i; sel = {}; filter = "all"; q = ""; $("#q").value = "";
+  closeInspector();
+  renderChapters(); renderFilters(); renderGrid(true); renderFoot();
+});
+
+$("#chips").addEventListener("click", function(e){
+  var b = e.target.closest(".chip");
+  if (!b) return;
+  filter = b.getAttribute("data-f");
+  renderFilters(); renderGrid(true); renderFoot();
+});
+
+$("#q").addEventListener("input", function(e){
+  q = e.target.value.trim();
+  renderFilters(); renderGrid(true); renderFoot();
+});
+
+$("#grid").addEventListener("click", function(e){
+  if (e.target.closest("[data-back]")){
+    chapter = 5;
+    renderChapters(); renderFilters(); renderGrid(true); renderFoot();
+    return;
+  }
+  if (e.target.closest("[data-clear]")){
+    filter = "all"; q = ""; $("#q").value = "";
+    renderFilters(); renderGrid(true); renderFoot();
+    return;
+  }
+  var pick = e.target.closest(".pick");
+  if (pick){
+    var t = pick.closest(".tile"), k = t.getAttribute("data-k");
+    if (sel[k]) delete sel[k]; else sel[k] = 1;
+    t.classList.toggle("sel");
+    renderFoot();
+    return;
+  }
+  var tile = e.target.closest(".tile");
+  if (!tile) return;
+  openInspector(tile.getAttribute("data-k"));
+});
+
+$("#insp").addEventListener("click", function(e){
+  if (e.target.closest("#iclose")){ closeInspector(); return; }
+  var t = e.target.closest(".tstill");
+  if (t && t.getAttribute("data-take")){
+    bigTake = +t.getAttribute("data-take");
+    drawInspector();
+    return;
+  }
+  if (e.target.closest("#irender")) primary();
+});
+
+$("#go").addEventListener("click", primary);
+
+$("#booklink").addEventListener("click", openBook);
+$("#book").addEventListener("click", function(e){
+  if (e.target === $("#book")){ closeBook(); return; }
+  var row = e.target.closest("[data-bch]");
+  if (row){
+    chapter = +row.getAttribute("data-bch");
+    closeBook();
+    sel = {}; filter = "all"; q = ""; $("#q").value = "";
+    closeInspector();
+    renderChapters(); renderFilters(); renderGrid(true); renderFoot();
+    return;
+  }
+  if (e.target.closest("#dropbook")){ closeBook(); showDrop(); }
+});
+
+$("#choose").addEventListener("click", ingest);
+$("#drop").addEventListener("click", function(){
+  if (!$("#ingest").classList.contains("on")) ingest();
+});
+
+document.addEventListener("keydown", function(e){
+  if ($("#drop").classList.contains("on")){
+    if (e.key === "Enter"){ e.preventDefault(); ingest(); }
+    return;
+  }
+  if (e.key === "Escape"){
+    if (inspKey){ closeInspector(); e.preventDefault(); return; }
+    if ($("#book").classList.contains("on")){ closeBook(); e.preventDefault(); return; }
+    if (selectedKeys().length){
+      sel = {}; renderGrid(false); renderFoot(); e.preventDefault();
+    }
+    return;
+  }
+  if (e.key === "Enter"){
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if ($("#book").classList.contains("on")){ closeBook(); e.preventDefault(); return; }
+    if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+    e.preventDefault();
+    primary();
+  }
+});
+
+document.addEventListener("mousedown", function(e){
+  if (e.target.closest("button")) e.preventDefault(); /* ⏎ stays a single action */
+});
+
+/* first paint */
+render();
+showDrop();
+
+})();
+</script>
+</body>
+</html>
