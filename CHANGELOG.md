@@ -34,6 +34,26 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **The last beat of a shot no longer takes the time of two.** Cutting a shot into beats
+  asked for one cut too many and threw the last away, so the extra cut fell mid-line and
+  the final beat ran long: a 30 s shot with three beats split 10 / 5 / 15.6 s instead of
+  about 10 / 10 / 10.6 s, and the long last beat was slowed or ping-ponged to fit. The
+  timeline shows the corrected lengths at once; clips rendered before this fix were made
+  for the old lengths, so re-render a beat to get a clip of the right length.
+- **A shot whose narration has not been rendered yet plans without ffmpeg.** A missing
+  WAV now means "no pauses, no length" straight away instead of running ffmpeg on a file
+  that is not there.
+- **A short beat no longer shortens every beat rendered after it in the same job.** Each
+  beat's clip length was capped at the length of the beat before it, so a region whose
+  first beat wanted 3 s rendered every following beat at 3 s too (49 frames instead of up
+  to 97). Each beat is now sized against the model's own limit. Regions rendered in one
+  job before this fix may hold clips that are too short; re-render them.
+- **Regenerate now draws something new.** Without a seed named in the job, every motion
+  render of a beat used the same seed (42 plus the beat number) and every keyframe render
+  used 42, so regenerating with the same keyframe and wording redrew the same picture.
+  Each render now gets a fresh seed. A motion take records its seed so it can be repeated;
+  a keyframe job's seed is in its log. A seed of 0 is now honoured instead of being
+  treated as "none".
 - **The timeline's "fits / slowed / ping-pong" note now describes the clip the film will
   use.** It was worked out from the first render of a beat even after you chose another
   take, and it ignored `edits.json`. It now follows the current take (or the original clip

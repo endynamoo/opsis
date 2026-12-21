@@ -314,6 +314,45 @@ class MotionExecutorTest(unittest.TestCase):
                          transcode=lambda s, d: Path(d).write_bytes(b"x"))
         self.assertEqual(fake.submitted[0]["3"]["inputs"]["blocks_to_swap"], 12)
 
+    def test_each_beat_is_sized_against_the_model_cap_not_the_beat_before(self):
+        """A short beat first must not cap the longer beats after it.
+
+        The cap used to ratchet: beats wanting 3 s then 6 s rendered 49 frames each.
+        """
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        fake = FakeComfy(produced)
+        job = jobs.create(self.project_dir, "motion", ["01_0", "01_1"], part_id="ch01-p1")
+        wanted = {"01_0": 3.0, "01_1": 6.0}
+        with mock.patch.object(executors, "_wanted_seconds", return_value=wanted):
+            executors.motion(self.project_dir, job, self.cfg, client=fake,
+                             transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        frames = [g["10"]["inputs"]["num_frames"] for g in fake.submitted]
+        self.assertEqual(frames, [a14b.frames_for(3.0), a14b.frames_for(6.0)])
+        self.assertEqual(frames, [49, 97])
+
+    def test_regenerating_a_beat_draws_a_new_seed(self):
+        """A fixed default seed made Regenerate redraw the same clip."""
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        fake = FakeComfy(produced)
+        with mock.patch.object(executors.secrets, "randbelow", side_effect=[111, 222]):
+            for _ in range(2):
+                job = jobs.create(self.project_dir, "motion", ["01_0"], part_id="ch01-p1")
+                executors.motion(self.project_dir, job, self.cfg, client=fake,
+                                 transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        self.assertEqual([t["seed"] for t in takes.load(self.folder)["01_0"]["takes"]],
+                         [111, 222])
+
+    def test_a_job_that_names_its_seed_keeps_it_even_zero(self):
+        produced = self.root / "produced.mp4"
+        produced.write_bytes(b"x")
+        job = jobs.create(self.project_dir, "motion", ["01_0"], part_id="ch01-p1",
+                          params={"seed": 0})
+        executors.motion(self.project_dir, job, self.cfg, client=FakeComfy(produced),
+                         transcode=lambda s, d: Path(d).write_bytes(b"x"))
+        self.assertEqual(takes.load(self.folder)["01_0"]["takes"][-1]["seed"], 0)
+
     def test_a_quant_swaps_both_model_files(self):
         produced = self.root / "produced.mp4"
         produced.write_bytes(b"x")
