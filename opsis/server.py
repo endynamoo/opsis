@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -205,8 +206,10 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         return JSONResponse({"text": path.read_text(encoding="utf-8")})
 
     @app.post("/api/projects/{pid}/segment")
-    def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0)):
+    def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0),
+                  force: bool = Form(False)):
         with _editing(pid) as project:
+            _refuse_if_attached(project, force, "re-segment")
             path = project.source_dir / "extracted.txt"
             if not path.exists():
                 raise HTTPException(422, "this project has no text to segment")
@@ -229,13 +232,7 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
                 raise HTTPException(422, "segment the book first")
             if part_size < 1:
                 raise HTTPException(422, "part size must be at least 1 paragraph")
-            if not force:
-                busy = [p["id"] for p in project.data.get("parts", []) if _part_has_artifacts(project, p)]
-                if busy:
-                    raise HTTPException(
-                        409,
-                        "these parts already have rendered work: " + ", ".join(busy)
-                        + " — pass force=true to re-plan anyway")
+            _refuse_if_attached(project, force, "re-plan")
             segment.write_chapters(project, chapters, per_part=part_size)
             return _project_payload(cfg, project)
 
@@ -250,7 +247,10 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
 
     # ------------------------------------------------------- workspaces
     @app.post("/api/projects/{pid}/workspaces")
-    def attach_workspace(pid: str, part_id: str = Form(...), path: str = Form(...)):
+    def attach_workspace(pid: str, part_id: str = Form(...), path: str = Form(...),
+                         copy_in: bool = Form(False)):
+        if copy_in:
+            return _copy_in(pid, part_id, Path(path))
         with _editing(pid) as project:
             parts = {p["id"]: p for p in project.data.get("parts", [])}
             if part_id not in parts:
@@ -263,6 +263,49 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             project.data.setdefault("workspaces", {})[part_id] = str(target.resolve())
             project.save()
             return _project_payload(cfg, project)
+
+    @app.post("/api/projects/{pid}/parts/{part_id}/import")
+    def import_workspace(pid: str, part_id: str):
+        """Copy a part's attached workspace into the project; the original stays put."""
+        project = _load(pid)
+        raw = (project.data.get("workspaces") or {}).get(part_id)
+        if not raw:
+            raise HTTPException(404, "no workspace attached to this part")
+        source = workspace.resolve(project.dir, raw)
+        if not source.exists():
+            raise HTTPException(422, f"the attached folder is missing: {source}; "
+                                     "attach it again from where it is now")
+        return _copy_in(pid, part_id, source)
+
+    def _copy_in(pid: str, part_id: str, source: Path):
+        """Copy a workspace into the project and point the part at the copy.
+
+        The copy runs outside the project lock (it can take a while) and is refused
+        while a job for the part is queued or running, before and after, so no render
+        lands in the old folder while the part moves.
+        """
+        project = _load(pid)
+        if part_id not in {p["id"] for p in project.data.get("parts", [])}:
+            raise HTTPException(422, "no such part in this project")
+        _refuse_if_busy(project, part_id)
+        try:
+            stored = workspace.import_into(project.dir, part_id, source)
+        except workspace.ImportRefused as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with _editing(pid) as project:
+            try:
+                _refuse_if_busy(project, part_id)
+            except HTTPException:
+                shutil.rmtree(workspace.resolve(project.dir, stored), ignore_errors=True)
+                raise
+            project.data.setdefault("workspaces", {})[part_id] = stored
+            project.save()
+            return _project_payload(cfg, project)
+
+    def _refuse_if_busy(project: store.Project, part_id: str) -> None:
+        if any(job.get("part") == part_id for job in jobs.active_for(project.dir)):
+            raise HTTPException(409, "a job for this part is queued or running; "
+                                     "let it finish or cancel it first")
 
     @app.get("/api/projects/{pid}/parts/{part_id}/timeline")
     def part_timeline(pid: str, part_id: str):
@@ -485,13 +528,19 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     return app
 
 
-def _part_has_artifacts(project: store.Project, part: dict) -> bool:
-    """True when a part already has a workspace with rendered files in it."""
-    tag = f'{part["chapter"]}_{part["from"]}-{part["to"]}'
-    workspace = project.dir / "chapters" / tag
-    if not workspace.exists():
-        return False
-    return any(workspace.rglob("*.png")) or any(workspace.rglob("*.mp4"))
+def _refuse_if_attached(project: store.Project, force: bool, what: str) -> None:
+    """Refuse to re-split a book while parts have work attached, unless forced.
+
+    A forced re-split keeps each workspace on the part that covers the same text and
+    detaches the rest (see `segment.carry_workspaces`); folders are never touched.
+    """
+    attached = sorted((project.data.get("workspaces") or {}).keys())
+    if attached and not force:
+        raise HTTPException(
+            409,
+            "these parts have work attached: " + ", ".join(attached)
+            + f" — pass force=true to {what} anyway; a part whose paragraphs change"
+            " loses its workspace (the folder is kept)")
 
 
 def _extract_bytes(name: str, raw: bytes) -> str:

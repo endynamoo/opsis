@@ -49,6 +49,9 @@ function handlingLine(beat) {
   if (!beat.clip) return `no clip yet; needs ${wanted.toFixed(1)} s`;
   if (clip === null || clip === undefined) return `${wanted.toFixed(1)} s wanted`;
   const ratio = clip / wanted;
+  if (handling.kind === "freeze") {
+    return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; holds its last frame`;
+  }
   if (handling.kind === "fits" || ratio >= 0.95) {
     return `${clip.toFixed(1)} s clip for ${wanted.toFixed(1)} s; fits`;
   }
@@ -464,10 +467,12 @@ async function attachWorkspace() {  const status = $("#ws-status");
   const form = new FormData();
   form.append("part_id", $("#ws-part").value);
   form.append("path", $("#ws-path").value.trim());
-  say(status, "Attaching…");
+  const copy = $("#ws-copy").checked;
+  form.append("copy_in", copy ? "true" : "false");
+  say(status, copy ? "Copying into the project…" : "Attaching…");
   try {
     current = await api(`/api/projects/${current.id}/workspaces`, { method: "POST", body: form });
-    say(status, "Attached.", "ok");
+    say(status, copy ? "Copied in and attached. The original folder is untouched." : "Attached.", "ok");
     renderChapters(current);
     await loadProjects();
   } catch (err) {

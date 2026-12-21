@@ -21,6 +21,8 @@ import shutil
 import time
 from pathlib import Path
 
+from .. import shotfile
+
 BODY_ONLY = re.compile(
     r"^(?:a|the)?\s*(?:close[- ]?up\s+(?:of|on)\s+)?(?:a|the)?\s*"
     r"(hand|hands|arm|arms|fingers?|face|foot|feet|leg|legs)\b", re.I)
@@ -213,7 +215,7 @@ def rewrite(shots_path: Path, *, lane, subject: str, style: str,
             paragraphs: dict[int, str] | None = None) -> dict:
     """Rewrite beats in place, with a backup. Returns a per-shot report."""
     shots_path = Path(shots_path)
-    shots = json.loads(shots_path.read_text(encoding="utf-8"))
+    shots = shotfile.load(shots_path)
     targets = [s for s in shots if (not only or s["i"] in only)
                and (force or s.get("beats"))]
     if not targets:
@@ -223,6 +225,10 @@ def rewrite(shots_path: Path, *, lane, subject: str, style: str,
         paragraphs = load_paragraphs(shots_path.parent)
 
     saved = backup(shots_path)
+    # What each shot's beats were when the rewrite started: minutes of model calls
+    # follow, and a hand edit made meanwhile must not be overwritten.
+    started = {shot["i"]: list(shot.get("beats") or []) for shot in targets}
+    rewritten: dict[int, list[str]] = {}
     changed, problems, grounding = 0, {}, {}
     for shot in targets:
         index = shots.index(shot)
@@ -233,15 +239,29 @@ def rewrite(shots_path: Path, *, lane, subject: str, style: str,
         beats, issues = rewrite_shot(shot, lane=lane, subject=subject, style=style,
                                      source=source, before=before, after=after)
         if beats:
-            shot["beats"] = beats
-            changed += 1
+            rewritten[shot["i"]] = beats
             hit, total = grounded_count(beats, source or shot.get("narration") or "")
             grounding[shot["i"]] = f"{hit}/{total}"
         else:
             problems[shot["i"]] = issues
-    if changed:
-        shots_path.write_text(json.dumps(shots, ensure_ascii=False, indent=1),
-                              encoding="utf-8")
+
+    def commit(current: list[dict]) -> int:
+        applied = 0
+        for shot in current:
+            beats = rewritten.get(shot.get("i"))
+            if beats is None:
+                continue
+            if list(shot.get("beats") or []) != started[shot["i"]]:
+                problems[shot["i"]] = ["its beats were edited while the Director worked; "
+                                       "the edit was kept"]
+                grounding.pop(shot["i"], None)
+                continue
+            shot["beats"] = beats
+            applied += 1
+        return applied
+
+    if rewritten:
+        changed = shotfile.update(shots_path, commit)
     return {"changed": changed, "skipped": len(shots) - len(targets),
             "problems": problems, "backup": str(saved), "grounding": grounding}
 

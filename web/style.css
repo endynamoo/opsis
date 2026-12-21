@@ -201,6 +201,8 @@ button:disabled{opacity:.45;cursor:default}
 .attach label{font-size:var(--fs-1);color:var(--dim);display:grid;gap:3px}
 .attach input{width:320px;max-width:100%}
 .attach select{min-width:140px}
+.attach label.inline{display:flex;align-items:center;gap:6px}
+.attach input[type=checkbox]{width:auto}
 td.act{text-align:right;white-space:nowrap}
 td.act button{padding:3px 8px;font-size:var(--fs-1)}
 
