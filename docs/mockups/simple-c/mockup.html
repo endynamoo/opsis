@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opsis — simple mode, one question at a time</title>
+<style>
+  :root{
+    --bg:#0b0c0f; --panel:#13161b; --panel2:#171a21; --line:#23262e; --line2:#343943;
+    --ink:#eceef3; --dim:#8f95a2; --dim2:#5e6572;
+    --acc:#e8a94f; --acc-soft:rgba(232,169,79,.13); --acc-line:rgba(232,169,79,.6);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;overflow:hidden}
+  body{
+    background:radial-gradient(1100px 620px at 50% -12%,#15181f 0%,#0b0c0f 62%);
+    color:var(--ink);
+    font:14px/1.5 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit}
+
+  /* ── chrome: a step counter and an Esc, nothing else ─────────────── */
+  .chrome{position:fixed;top:0;left:0;right:0;height:46px;display:flex;align-items:center;
+          justify-content:space-between;padding:0 24px;font-size:12px;color:var(--dim);
+          z-index:5;pointer-events:none}
+  .step{font-variant-numeric:tabular-nums;letter-spacing:.12em;text-transform:uppercase;font-size:11px}
+  .esc{display:flex;align-items:center;gap:7px;color:var(--dim2);font-size:11.5px;
+       cursor:pointer;pointer-events:auto}
+  .esc:hover{color:var(--dim)}
+  kbd{font:inherit;font-size:11px;border:1px solid var(--line);border-radius:4px;
+      padding:1px 6px;color:var(--dim);background:#101216}
+
+  main{position:fixed;inset:46px 0 0}
+
+  /* ── one screen at a time ────────────────────────────────────────── */
+  .pane{position:absolute;inset:0;display:none;flex-direction:column;padding:0 40px}
+  .pane.on{display:flex;animation:paneIn .22s ease-out}
+  @keyframes paneIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+
+  .mid{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+       align-items:center;justify-content:center}
+  .foot{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:16px;
+        padding:18px 0 32px}
+
+  .overline{margin:0 0 8px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+            color:var(--dim2);text-align:center;font-weight:600}
+  h1{font-size:31px;line-height:1.18;font-weight:600;letter-spacing:-.015em;
+     margin:0 0 24px;text-align:center;max-width:880px}
+  h1.tight{margin-bottom:18px}
+
+  .primary{appearance:none;border:0;height:50px;min-width:230px;padding:0 30px;
+      border-radius:12px;background:var(--acc);color:#191307;font-weight:650;font-size:15px;
+      letter-spacing:.01em;cursor:pointer;box-shadow:0 10px 34px -12px rgba(232,169,79,.75);
+      transition:filter .12s,transform .08s}
+  .primary:hover{filter:brightness(1.07)}
+  .primary:active{transform:translateY(1px)}
+  .primary:focus-visible{outline:2px solid #fff6e6;outline-offset:3px}
+
+  /* ── tiles ───────────────────────────────────────────────────────── */
+  .grid{display:grid;gap:12px}
+  .g-chapters{grid-template-columns:repeat(3,338px)}
+  .g-parts{grid-template-columns:repeat(4,247px)}
+  .g-actions{grid-template-columns:repeat(3,296px)}
+  .tile{appearance:none;text-align:left;background:var(--panel);border:1px solid var(--line);
+        border-radius:14px;padding:16px 16px 14px;cursor:pointer;position:relative;
+        transition:background .14s,border-color .14s,box-shadow .14s}
+  .tile:hover{background:var(--panel2);border-color:var(--line2)}
+  .tile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  .tile.sel{border-color:var(--acc-line);background:linear-gradient(180deg,var(--acc-soft),rgba(0,0,0,0) 72%),var(--panel2);
+            box-shadow:0 0 0 1px var(--acc-line) inset}
+  .tile.sel::after{content:"";position:absolute;top:13px;right:13px;width:7px;height:7px;
+                   border-radius:50%;background:var(--acc)}
+
+  .tname{font-size:15.5px;font-weight:550;line-height:1.3;padding-right:16px}
+  .tparts{margin-top:9px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+  .trow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tlabel{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim2);font-weight:600}
+  .more{font-size:10.5px;color:var(--dim);border:1px solid var(--line);border-radius:20px;
+        padding:1px 7px;white-space:nowrap}
+  .pnum{margin-top:6px;font-size:27px;font-weight:600;letter-spacing:-.01em;
+        font-variant-numeric:tabular-nums;line-height:1.1}
+  .pnum span{font-size:12px;font-weight:500;color:var(--dim2);margin-right:5px;letter-spacing:.04em}
+  .pline{margin:7px 0 0;font-size:11.5px;line-height:1.42;color:var(--dim);
+         display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+  /* action tiles */
+  .act{min-height:192px;display:flex;flex-direction:column;padding:20px 18px 16px}
+  .aicon{color:var(--acc);opacity:.92}
+  .aicon svg{width:26px;height:26px;display:block}
+  .atitle{margin-top:16px;font-size:16.5px;font-weight:600;letter-spacing:-.01em}
+  .adesc{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--dim);min-height:34px}
+  .acost{margin-top:auto;padding-top:12px;font-size:12px;color:var(--acc);
+         font-variant-numeric:tabular-nums}
+
+  /* ── step 1: the whole window is the drop target ─────────────────── */
+  .drop{width:800px;max-width:92%;height:322px;border:1.5px dashed #2e333d;border-radius:20px;
+        background:radial-gradient(560px 220px at 50% 0%,#14171e,#0d0f13 70%);
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        gap:6px;cursor:pointer;transition:border-color .16s,background .16s}
+  .drop:hover{border-color:var(--acc-line);
+              background:radial-gradient(560px 220px at 50% 0%,#181a1f,#0e1015 70%)}
+  .drop .book{color:var(--dim2);margin-bottom:10px}
+  .drop .book svg{width:52px;height:52px;display:block}
+  .dtitle{font-size:24px;font-weight:600;letter-spacing:-.01em}
+  .dsub{margin:4px 0 0;font-size:12.5px;color:var(--dim2)}
+
+  /* ── step 5a: one progress line + the strip ──────────────────────── */
+  .progress{width:840px;max-width:100%}
+  .plabels{display:flex;justify-content:space-between;align-items:baseline;
+           font-size:12px;color:var(--dim);margin-bottom:10px}
+  .pct{font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+  .bar{height:5px;border-radius:3px;background:#1e222a;overflow:hidden}
+  .fill{height:100%;width:62%;border-radius:3px;background:var(--acc);
+        transform-origin:left center}
+  .pane.on .fill{animation:grow 1.5s cubic-bezier(.2,.75,.2,1) both}
+  @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+  .strip{display:flex;gap:10px;width:840px;max-width:100%;margin-top:26px}
+  .thumb{flex:1;aspect-ratio:16/9;border-radius:9px;border:1px solid var(--line);
+         position:relative;overflow:hidden;background:#101318}
+  .thumb .ti{position:absolute;top:6px;left:7px;font-size:10px;color:#cfd4de;
+             background:#0009;border-radius:3px;padding:1px 4px;letter-spacing:.06em}
+  .thumb .tt{position:absolute;left:0;right:0;bottom:0;padding:14px 8px 6px;font-size:10.5px;
+             color:#d6dae2;background:linear-gradient(transparent,#000b)}
+  .th1{background:
+        radial-gradient(80% 90% at 62% 42%,rgba(232,169,79,.42),transparent 62%),
+        linear-gradient(150deg,#3a2c18,#12141a 72%)}
+  .th2{background:
+        radial-gradient(60% 80% at 38% 50%,rgba(210,214,224,.30),transparent 66%),
+        linear-gradient(115deg,#2c3038,#11141a 74%)}
+  .th3{background:
+        radial-gradient(70% 90% at 55% 62%,rgba(232,169,79,.26),transparent 64%),
+        linear-gradient(200deg,#20242c,#0f1217 76%)}
+  .th4{background:
+        radial-gradient(90% 70% at 50% 36%,rgba(236,238,243,.20),transparent 68%),
+        linear-gradient(160deg,#33363d,#111318 70%)}
+  .pending{border-style:dashed;border-color:#262a33;
+      background:repeating-linear-gradient(135deg,#12151a 0 7px,#0e1115 7px 14px);
+      display:flex;align-items:center;justify-content:center;color:#4d545f;font-size:11px}
+  .pane.on .thumb{opacity:0;animation:tin .4s ease-out forwards}
+  .pane.on .thumb:nth-child(1){animation-delay:.10s}
+  .pane.on .thumb:nth-child(2){animation-delay:.28s}
+  .pane.on .thumb:nth-child(3){animation-delay:.46s}
+  .pane.on .thumb:nth-child(4){animation-delay:.64s}
+  .pane.on .thumb:nth-child(5){animation-delay:.82s}
+  .pane.on .thumb:nth-child(6){animation-delay:1s}
+  @keyframes tin{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+  /* ── step 5b/5c: the film ────────────────────────────────────────── */
+  .filmcard{display:flex;align-items:center;gap:26px;width:820px;max-width:100%;
+            background:var(--panel);border:1px solid var(--line);border-radius:18px;
+            padding:18px}
+  .poster{width:318px;flex:none;aspect-ratio:16/9;border-radius:10px;position:relative;
+          overflow:hidden;border:1px solid #2b2f38;
+          background:
+            radial-gradient(120% 120% at 28% 18%,#4a3a20 0%,#1a1c22 55%,#0f1116 100%),
+            #111}
+  .poster::before{content:"";position:absolute;inset:-30% -10% auto auto;width:230px;height:230px;
+          border-radius:50%;border:1px solid rgba(232,169,79,.22)}
+  .poster::after{content:"";position:absolute;left:-60px;bottom:-90px;width:220px;height:220px;
+          border-radius:50%;border:1px solid rgba(232,169,79,.14)}
+  .pglyph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  .pglyph span{width:46px;height:46px;border-radius:50%;border:1px solid var(--acc);
+        display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:15px;
+        background:rgba(11,12,15,.35)}
+  .fmeta{padding:4px 6px 4px 0}
+  .ftitle{font-size:19px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .fsub{margin:4px 0 0;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .fwarn{margin:14px 0 0;font-size:12px;color:var(--dim);display:flex;gap:7px;align-items:flex-start;
+         line-height:1.45;max-width:330px}
+  .fwarn .d{width:5px;height:5px;border-radius:50%;background:var(--acc);margin-top:7px;flex:none}
+
+  .stage{width:820px;max-width:100%;aspect-ratio:16/7.4;border-radius:16px;overflow:hidden;
+         border:1px solid #24272f;position:relative;
+         background:radial-gradient(90% 100% at 50% 30%,#1d2027,#0c0e12 78%)}
+  .stage .now{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+              justify-content:center;gap:14px}
+  .stage .big{width:66px;height:66px;border-radius:50%;border:1px solid var(--acc);
+              display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:20px;
+              background:rgba(232,169,79,.08)}
+  .stage .cap{font-size:12px;color:var(--dim2)}
+  .tbar{position:absolute;left:0;right:0;bottom:0;padding:0 20px 16px}
+  .tbar .track{height:3px;border-radius:2px;background:#262a33;overflow:hidden}
+  .tbar .played{height:100%;width:9%;background:var(--acc)}
+  .times{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--dim2);
+         font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+
+<div class="chrome">
+  <span class="step" id="counter">1 of 5</span>
+  <span class="esc"><kbd>Esc</kbd> back</span>
+</div>
+
+<main>
+
+  <!-- 1 ─────────────────────────────────────────────────────────── -->
+  <section class="pane on" id="s1" data-count="1 of 5" data-primary="Choose a file…">
+    <div class="mid">
+      <div class="drop" id="drop">
+        <div class="book">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/>
+            <path d="M4 21a2.5 2.5 0 0 1 2.5-2.5H20"/>
+            <path d="M8.5 8h7"/>
+          </svg>
+        </div>
+        <div class="dtitle">Drop the book here</div>
+        <p class="dsub">PDF, EPUB, DOCX, scanned pages, plain text, or a link</p>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p1">Choose a file…</button></div>
+  </section>
+
+  <!-- 2 ─────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s2" data-count="2 of 5">
+    <div class="mid">
+      <p class="overline">Faraday Researches · Michael Faraday</p>
+      <h1>Which chapter?</h1>
+      <div class="grid g-chapters" data-cols="3" data-primary="Open the chapter">
+        <button class="tile" data-n="Front matter">
+          <div class="tname">Front matter</div>
+          <div class="tparts">28 parts</div>
+        </button>
+        <button class="tile">
+          <div class="tname">I. Voltaic Electricity.</div>
+          <div class="tparts">1 part</div>
+        </button>
+        <button class="tile">
+          <div class="tname">II. Ordinary Electricity.</div>
+          <div class="tparts">6 parts</div>
+        </button>
+        <button class="tile">
+          <div class="tname">III. Magneto-Electricity.</div>
+          <div class="tparts">1 part</div>
+        </button>
+        <button class="tile">
+          <div class="tname">IV. Thermo-Electricity.</div>
+          <div class="tparts">1 part</div>
+        </button>
+        <button class="tile sel">
+          <div class="tname">V. Animal Electricity.</div>
+          <div class="tparts">154 parts</div>
+        </button>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p2">Open the chapter</button></div>
+  </section>
+
+  <!-- 3 ─────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s3" data-count="3 of 5">
+    <div class="mid">
+      <p class="overline">Faraday Researches · V. Animal Electricity.</p>
+      <h1>Which part?</h1>
+      <div class="grid g-parts" data-cols="4" data-primary="Open part {n}">
+        <button class="tile sel" data-n="60">
+          <div class="trow"><span class="tlabel">Part 60</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>241</div>
+          <p class="pline">Whilst the wire is subject to either volta-electric or magneto-electric induction…</p>
+        </button>
+        <button class="tile" data-n="61">
+          <div class="trow"><span class="tlabel">Part 61</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>243</div>
+          <p class="pline">The identity of the two electricities was proved by the decomposition of the…</p>
+        </button>
+        <button class="tile" data-n="62">
+          <div class="trow"><span class="tlabel">Part 62</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>245</div>
+          <p class="pline">A helix of copper wire was arranged round a glass tube, and its ends…</p>
+        </button>
+        <button class="tile" data-n="63">
+          <div class="trow"><span class="tlabel">Part 63</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>247</div>
+          <p class="pline">On placing the magnet within the helix a current was again produced, and the…</p>
+        </button>
+        <button class="tile" data-n="64">
+          <div class="trow"><span class="tlabel">Part 64</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>249</div>
+          <p class="pline">The galvanometer needle was deflected in a direction contrary to that of the…</p>
+        </button>
+        <button class="tile" data-n="65">
+          <div class="trow"><span class="tlabel">Part 65</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>251</div>
+          <p class="pline">I now examined the action of the earth's magnetism on a moving conductor…</p>
+        </button>
+        <button class="tile" data-n="66">
+          <div class="trow"><span class="tlabel">Part 66</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>253</div>
+          <p class="pline">A plate of copper revolving between the poles of the magnet gave a continuous…</p>
+        </button>
+        <button class="tile" data-n="67">
+          <div class="trow"><span class="tlabel">Part 67</span><span class="more">13 more</span></div>
+          <div class="pnum"><span>p.</span>255</div>
+          <p class="pline">These results were obtained with wires of different metals, and with the same…</p>
+        </button>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p3">Open part 60</button></div>
+  </section>
+
+  <!-- 4 ─────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s4" data-count="4 of 5">
+    <div class="mid">
+      <p class="overline">Part 60 · page 241</p>
+      <h1>What should happen to this part?</h1>
+      <div class="grid g-actions" data-primary="Render the words">
+        <button class="tile act sel" data-label="Render the words">
+          <div class="aicon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 20l1.2-4.2L16.4 4.6a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L8.2 18.8 4 20Z"/>
+              <path d="M14.6 6.4l3 3"/>
+            </svg>
+          </div>
+          <div class="atitle">Render the words</div>
+          <p class="adesc">22 shots of script, built from the 59 beats behind this page.</p>
+          <div class="acost">about 18 minutes</div>
+        </button>
+        <button class="tile act" data-label="Render the pictures">
+          <div class="aicon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="15" rx="2.2"/>
+              <circle cx="8.4" cy="9.4" r="1.5"/>
+              <path d="M21 15.6l-4.6-4.4-6.2 6.2"/>
+            </svg>
+          </div>
+          <div class="atitle">Render the pictures</div>
+          <p class="adesc">Every shot gets several takes; the best one is kept.</p>
+          <div class="acost">about 3 hours</div>
+        </button>
+        <button class="tile act" data-label="Build the film">
+          <div class="aicon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2.2"/>
+              <path d="M7.4 5v14M16.6 5v14M3 9.2h4.4M3 14.8h4.4M16.6 9.2H21M16.6 14.8H21"/>
+            </svg>
+          </div>
+          <div class="atitle">Build the film</div>
+          <p class="adesc">Cut the takes into one film, 6:53 long.</p>
+          <div class="acost">about 4 minutes</div>
+        </button>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p4">Render the words</button></div>
+  </section>
+
+  <!-- 5a ────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s5a" data-count="5 of 5">
+    <div class="mid">
+      <p class="overline">Part 60 · page 241</p>
+      <h1 class="tight">Filming part 60</h1>
+      <div class="progress">
+        <div class="plabels">
+          <span>scene 4 of 22 finished</span>
+          <span><b class="pct">62%</b> · about 7 minutes left</span>
+        </div>
+        <div class="bar"><div class="fill"></div></div>
+        <div class="strip">
+          <div class="thumb th1"><span class="ti">01</span><span class="tt">the wire</span></div>
+          <div class="thumb th2"><span class="ti">02</span><span class="tt">the helix</span></div>
+          <div class="thumb th3"><span class="ti">03</span><span class="tt">the needle</span></div>
+          <div class="thumb th4"><span class="ti">04</span><span class="tt">the earth</span></div>
+          <div class="thumb pending">queued</div>
+          <div class="thumb pending">queued</div>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p5">Watch</button></div>
+  </section>
+
+  <!-- 5b ────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s5b" data-count="5 of 5">
+    <div class="mid">
+      <p class="overline">Faraday Researches · Part 60</p>
+      <h1 class="tight">The film is ready</h1>
+      <div class="filmcard">
+        <div class="poster"><div class="pglyph"><span>▶</span></div></div>
+        <div class="fmeta">
+          <h2 class="ftitle">Inductions on a Moving Wire</h2>
+          <p class="fsub">6:53 · 111 MB</p>
+          <p class="fwarn"><i class="d"></i>Five beats have no clip. They hold their last frame and read as stills.</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p6">Watch</button></div>
+  </section>
+
+  <!-- 5c ────────────────────────────────────────────────────────── -->
+  <section class="pane" id="s5c" data-count="5 of 5">
+    <div class="mid">
+      <div class="stage">
+        <div class="now">
+          <div class="big">▶</div>
+          <div class="cap">Inductions on a Moving Wire</div>
+        </div>
+        <div class="tbar">
+          <div class="track"><div class="played"></div></div>
+          <div class="times"><span>0:37</span><span>6:53</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><button class="primary" id="p7">Watch again</button></div>
+  </section>
+
+</main>
+
+<script>
+(function(){
+  var order = ['s1','s2','s3','s4','s5a','s5b','s5c'];
+  var back  = {s1:null,s2:'s1',s3:'s2',s4:'s3',s5a:'s4',s5b:'s5a',s5c:'s5b'};
+  var cur = 's1';
+
+  function pane(id){ return document.getElementById(id); }
+  function show(id){
+    if(!pane(id)) return;
+    pane(cur).classList.remove('on');
+    cur = id;
+    var el = pane(id);
+    el.classList.add('on');
+    document.getElementById('counter').textContent = el.dataset.count;
+  }
+  function goBack(){ if(back[cur]) show(back[cur]); }
+
+  /* tile selection → the primary button's label */
+  Array.prototype.forEach.call(document.querySelectorAll('.grid'), function(grid){
+    var host = grid.closest('.pane');
+    grid.addEventListener('click', function(e){
+      var t = e.target.closest('.tile');
+      if(!t) return;
+      Array.prototype.forEach.call(grid.querySelectorAll('.tile'), function(x){
+        x.classList.toggle('sel', x === t);
+      });
+      var btn = host.querySelector('.primary');
+      var tpl = grid.dataset.primary;
+      if(btn && tpl){
+        btn.textContent = t.dataset.label || tpl.replace('{n}', t.dataset.n || '');
+      }
+    });
+    /* arrow keys walk the grid */
+    grid.addEventListener('keydown', function(e){
+      var keys = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+      if(keys.indexOf(e.key) < 0) return;
+      e.preventDefault();
+      var tiles = Array.prototype.slice.call(grid.querySelectorAll('.tile'));
+      var i = tiles.indexOf(document.activeElement);
+      if(i < 0) i = tiles.indexOf(grid.querySelector('.tile.sel')) || 0;
+      var cols = parseInt(grid.dataset.cols || '3', 10);
+      var step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1
+               : e.key === 'ArrowUp' ? -cols : cols;
+      var n = tiles[i + step];
+      if(n) n.focus();
+    });
+  });
+
+  /* the primary button is the only way forward */
+  document.getElementById('p1').addEventListener('click', function(){ show('s2'); });
+  document.getElementById('p2').addEventListener('click', function(){ show('s3'); });
+  document.getElementById('p3').addEventListener('click', function(){ show('s4'); });
+  document.getElementById('p4').addEventListener('click', function(){ show('s5a'); });
+  document.getElementById('p5').addEventListener('click', function(){ show('s5b'); });
+  document.getElementById('p6').addEventListener('click', function(){ show('s5c'); });
+  document.getElementById('p7').addEventListener('click', function(){ show('s5b'); });
+
+  /* the whole window is the drop target */
+  document.getElementById('drop').addEventListener('click', function(){
+    document.getElementById('p1').click();
+  });
+
+  /* Esc is the only other control, and it only goes back */
+  document.querySelector('.esc').addEventListener('click', goBack);
+
+  /* Enter = primary, Esc = back */
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape'){ e.preventDefault(); goBack(); return; }
+    if(e.key === 'Enter'){
+      var btn = pane(cur).querySelector('.primary');
+      if(btn){ e.preventDefault(); btn.click(); }
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -11,6 +11,7 @@ job fails with a reason a person can act on instead of a traceback.
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 import sys
 from pathlib import Path
@@ -75,10 +76,7 @@ CHILD_TIMEOUT_SECONDS = 6 * 3600
 
 
 def _cancelled(project_dir: Path, job_id: str) -> bool:
-    try:
-        return jobs.load(project_dir, job_id).get("state") == "cancelled"
-    except (FileNotFoundError, OSError, ValueError):
-        return False
+    return jobs.cancel_requested(project_dir, job_id)
 
 
 def _run_child(cmd: list[str], project_dir: Path, job: dict, log: Path) -> None:
@@ -124,6 +122,10 @@ def _keyframe_args(folder: Path, look: dict, shots: list[int], params: dict,
     for name in ("seeds", "steps", "width", "height"):
         if params.get(name) is not None:
             args += [f"--{name}", str(params[name])]
+    if params.get("seeds") is None:
+        # The script's own default is 42, which redraws the same frame every time.
+        # The seed is in the command line, so the job log records it.
+        args += ["--seeds", str(_seed({}))]
     args += ["--force"]          # a regeneration job wants a new frame, not a skip
     return args
 
@@ -265,7 +267,7 @@ def motion(project_dir: Path, job: dict, cfg, *, client=None,
         beat_text = _beat_text(shot, beat_number)
         prompt = a14b.motion_prompt(look.get("style", ""), look.get("subject", ""),
                                     beat_text, look.get("identity", ""))
-        seed = int(params.get("seed") or (42 + beat_number))
+        seed = _seed(params)
         if not frames_setting:
             config = _with_frames(config, wanted.get(target) or 6.0, motion_cap)
 
@@ -314,6 +316,18 @@ def _wanted_seconds(folder: Path, shots: list[dict]) -> dict[str, float]:
     return wanted
 
 
+def _seed(params: dict) -> int:
+    """The job's seed if it names one, else a fresh one for every render.
+
+    A fixed default made Regenerate redraw the same clip from the same keyframe and
+    prompt. The seed is recorded on the take, so any render can still be repeated.
+    """
+    value = params.get("seed")
+    if value is None or value == "":
+        return secrets.randbelow(2**31)
+    return int(value)
+
+
 def _with_frames(config: a14b.MotionConfig, seconds: float,
                  cap: int) -> a14b.MotionConfig:
     from dataclasses import replace
@@ -332,7 +346,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
                   params: dict) -> int:
     """Append an empty take slot, promoting the bare clip to take 0 first."""
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data.setdefault(takes.key(shot, beat), {"current": 0, "takes": []})
         entry.setdefault("takes", [])
         if not entry["takes"]:
@@ -348,7 +362,7 @@ def _reserve_take(folder: Path, shot: int, beat: int, seed: int,
 def _commit_take(folder: Path, shot: int, beat: int, index: int,
                  name: str, secs: float | None) -> None:
     with takes.editing(folder):
-        data = takes.load(folder)
+        data = takes.load(folder, strict=True)
         entry = data[takes.key(shot, beat)]
         entry["takes"][index].update(file=name, secs=secs)
         entry["current"] = index
@@ -562,11 +576,7 @@ def _continuity_shots(targets: list[str]) -> set[int] | None:
 
 
 def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
-    try:
-        state = jobs.load(project_dir, job_id).get("state")
-    except (FileNotFoundError, OSError, ValueError):
-        return
-    if state == "cancelled":
+    if jobs.cancel_requested(project_dir, job_id):
         raise jobs.Cancelled(f"job {job_id} was cancelled; stopping between beats")
 
 

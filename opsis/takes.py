@@ -24,6 +24,9 @@ TAKES_NAME = "takes.json"
 LOCK_NAME = "takes.json.lock"
 LOCK_WAIT_SECONDS = 10.0
 LOCK_STALE_SECONDS = 60.0   # a holder that died leaves its lock; nobody holds one this long
+# On Windows a file another process has open cannot be replaced, and a file being
+# deleted cannot be re-created, for a moment: both surface as PermissionError.
+IO_ATTEMPTS = 6
 _THREAD_LOCK = threading.RLock()
 
 
@@ -44,7 +47,8 @@ def editing(workspace: Path):
                 os.write(handle, str(os.getpid()).encode())
                 os.close(handle)
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError):
+                # PermissionError: the last holder's lock is still being deleted.
                 try:
                     if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
                         lock.unlink(missing_ok=True)
@@ -64,13 +68,25 @@ def key(shot: int, beat: int) -> str:
     return f"{int(shot):02d}_{int(beat)}"
 
 
-def load(workspace: Path) -> dict:
+def load(workspace: Path, *, strict: bool = False) -> dict:
+    """takes.json as a dict; {} when there is none.
+
+    A reader that cannot open the file gets {} and moves on. A writer passes
+    `strict`: inside a read-modify-write, a read that failed is not an empty file,
+    and saving {} on top of it would throw away every take of the part.
+    """
     path = Path(workspace) / TAKES_NAME
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = _retry(lambda: path.read_text(encoding="utf-8"))
+    except OSError:
+        if strict:
+            raise
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -79,8 +95,22 @@ def save(workspace: Path, data: dict) -> Path:
     path = Path(workspace) / TAKES_NAME
     tmp = path.with_name(f"{TAKES_NAME}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        _retry(lambda: os.replace(tmp, path))
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
+
+
+def _retry(action):
+    """Run `action`, retrying a Windows sharing violation a few times."""
+    for attempt in range(IO_ATTEMPTS):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == IO_ATTEMPTS - 1:
+                raise
+            time.sleep(0.02 * (attempt + 1))
 
 
 def add(workspace: Path, shot: int, beat: int, file: str, *,
@@ -92,7 +122,7 @@ def add(workspace: Path, shot: int, beat: int, file: str, *,
 
 
 def _add(workspace, shot, beat, file, *, secs, seed, params) -> int:
-    data = load(workspace)
+    data = load(workspace, strict=True)
     entry = data.setdefault(key(shot, beat), {"current": 0, "takes": []})
     entry.setdefault("takes", [])
     for index, take in enumerate(entry["takes"]):
@@ -115,7 +145,7 @@ def set_current(workspace: Path, shot: int, beat: int, index: int) -> dict:
 
 
 def _set_current(workspace, shot, beat, index) -> dict:
-    data = load(workspace)
+    data = load(workspace, strict=True)
     entry = data.get(key(shot, beat))
     if not entry or not entry.get("takes"):
         raise ValueError(f"no takes recorded for shot {shot} beat {beat}")
