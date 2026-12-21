@@ -34,6 +34,13 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **Cancelling a job can no longer be lost to the worker picking it up.** A cancel that
+  landed in the instant the worker was starting the job was overwritten with "running",
+  and the job ran anyway. A cancel now leaves a mark nothing overwrites: the worker checks
+  it before starting, while running and when finishing, so a cancelled job stays cancelled.
+- **Jobs from different films now run oldest first.** The worker took the first queued job
+  of the first film in alphabetical order, so a busy film whose name sorted early could
+  keep every other film waiting. It now always takes the job that was queued earliest.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.
