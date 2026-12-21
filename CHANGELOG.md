@@ -34,6 +34,13 @@ when that copy is stale.
   in the project view.
 
 ### Fixed
+- **Re-splitting a book can no longer point a part's work at different text.** Parts are
+  numbered by position, so after a re-plan or re-segment the same part number could cover
+  other paragraphs, and an attached workspace went with the number. The safety check
+  looked in a folder Opsis never creates, so it never stopped anything. Re-plan and
+  re-segment now refuse while any part has a workspace attached. Forced, they keep each
+  workspace on the part that covers the same paragraphs and detach the rest; detached
+  folders are listed in the project and left untouched on disk.
 - **A busy worker no longer flickers to "offline".** The worker rewrites its
   heartbeat every few seconds, and on Windows reading it at that exact moment failed, so
   the status briefly said no worker was running. The read is now retried.

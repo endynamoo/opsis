@@ -204,8 +204,10 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
         return JSONResponse({"text": path.read_text(encoding="utf-8")})
 
     @app.post("/api/projects/{pid}/segment")
-    def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0)):
+    def resegment(pid: str, heading_regex: str = Form(""), part_size: int = Form(0),
+                  force: bool = Form(False)):
         with _editing(pid) as project:
+            _refuse_if_attached(project, force, "re-segment")
             path = project.source_dir / "extracted.txt"
             if not path.exists():
                 raise HTTPException(422, "this project has no text to segment")
@@ -228,13 +230,7 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
                 raise HTTPException(422, "segment the book first")
             if part_size < 1:
                 raise HTTPException(422, "part size must be at least 1 paragraph")
-            if not force:
-                busy = [p["id"] for p in project.data.get("parts", []) if _part_has_artifacts(project, p)]
-                if busy:
-                    raise HTTPException(
-                        409,
-                        "these parts already have rendered work: " + ", ".join(busy)
-                        + " — pass force=true to re-plan anyway")
+            _refuse_if_attached(project, force, "re-plan")
             segment.write_chapters(project, chapters, per_part=part_size)
             return _project_payload(cfg, project)
 
@@ -484,13 +480,19 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     return app
 
 
-def _part_has_artifacts(project: store.Project, part: dict) -> bool:
-    """True when a part already has a workspace with rendered files in it."""
-    tag = f'{part["chapter"]}_{part["from"]}-{part["to"]}'
-    workspace = project.dir / "chapters" / tag
-    if not workspace.exists():
-        return False
-    return any(workspace.rglob("*.png")) or any(workspace.rglob("*.mp4"))
+def _refuse_if_attached(project: store.Project, force: bool, what: str) -> None:
+    """Refuse to re-split a book while parts have work attached, unless forced.
+
+    A forced re-split keeps each workspace on the part that covers the same text and
+    detaches the rest (see `segment.carry_workspaces`); folders are never touched.
+    """
+    attached = sorted((project.data.get("workspaces") or {}).keys())
+    if attached and not force:
+        raise HTTPException(
+            409,
+            "these parts have work attached: " + ", ".join(attached)
+            + f" — pass force=true to {what} anyway; a part whose paragraphs change"
+            " loses its workspace (the folder is kept)")
 
 
 def _extract_bytes(name: str, raw: bytes) -> str:
