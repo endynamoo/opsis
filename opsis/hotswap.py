@@ -6,7 +6,7 @@ the keyframe renderer (~5 GB), the voice model (~3 GB) and the storyboard lane
 
 So every job kind declares what it needs and this module makes room:
 
-    director, continuity -> the lane up, Comfy down
+    storyboard, director, continuity -> the lane up, Comfy down
     motion              -> Comfy up, the lane down
     keyframes, voice    -> both down (their own model loads inside the job)
 
@@ -17,6 +17,7 @@ clients are passed in, which is what makes this testable without a GPU.
 from __future__ import annotations
 
 RULES = {
+    "storyboard": {"stop": ("comfy",), "start": ("lane",)},
     "director": {"stop": ("comfy",), "start": ("lane",)},
     "continuity": {"stop": ("comfy",), "start": ("lane",)},
     "motion": {"stop": ("lane",), "start": ("comfy",)},
@@ -25,7 +26,7 @@ RULES = {
     "assemble": {"stop": (), "start": ()},
 }
 
-STAGES = {"director": "text", "continuity": "text", "motion": "comfy",
+STAGES = {"storyboard": "text", "director": "text", "continuity": "text", "motion": "comfy",
           "keyframes": "image", "voice": "image", "assemble": "cpu"}
 
 

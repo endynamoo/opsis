@@ -18,8 +18,9 @@ from pathlib import Path
 
 from . import comfy as comfy_service
 from . import (continuity as continuity_mod, hotswap, jobs, lane as lane_service, proc,
-               store, takes, workspace)
-from .pipeline import a14b, director as director_mod
+               shotfile, store, takes, workspace)
+from . import storyboard_writers as writers
+from .pipeline import a14b, director as director_mod, storyboard as storyboard_mod
 from .pipeline.segcut import plan as plan_beats
 
 REPO = Path(__file__).resolve().parents[1]
@@ -427,6 +428,83 @@ def director(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
     return f"director: {report['changed']} shot(s) rewritten{note}"
 
 
+def storyboard(project_dir: Path, job: dict, cfg, *, lane=None) -> str:
+    """Cut a part's paragraphs into shots and paint their beats: a new shots.json.
+
+    The server records the part's workspace when the job is queued (inside the project,
+    `parts/<part>/`, for a part that had none), because only the server writes
+    project.json; this only creates the folder and its shots.json. A part that already
+    has shots is refused unless the job says `force`; then the old file is backed up
+    first, as the Director does.
+    """
+    project_dir = Path(project_dir)
+    project = _load(project_dir)
+    part_id = job.get("part") or ""
+    part = next((p for p in project.data.get("parts", []) if p.get("id") == part_id), None)
+    if part is None:
+        raise ExecutorUnavailable(f"no part {part_id} in this project")
+    params = job.get("params") or {}
+    look = project.data.get("look") or {}
+    subject = params.get("subject") or look.get("subject") or "the man"
+    style = params.get("style") or look.get("style") or "hand-painted cel animation"
+
+    raw = (project.data.get("workspaces") or {}).get(part_id)
+    if not raw:
+        raise ExecutorUnavailable(f"part {part_id} has no workspace recorded; queue the "
+                                  "storyboard from the app")
+    folder = workspace.resolve(project_dir, raw)
+    inside = folder.resolve().is_relative_to(project_dir.resolve())
+    if not folder.exists() and not inside:
+        raise ExecutorUnavailable(f"the attached folder is missing: {folder}; attach it "
+                                  "again from where it is now")
+    shots_path = shotfile.path_in(folder)
+    if shots_path.exists() and not params.get("force"):
+        raise ExecutorUnavailable(
+            f"part {part_id} already has shots; queue it with force to replace them "
+            "(the old file is backed up)")
+
+    paragraphs = director_mod.load_paragraphs(project_dir)
+    numbers = [n for n in range(int(part["from"]), int(part["to"]) + 1) if n in paragraphs]
+    settings = project.data.get("storyboard") or {}
+    choice = str(params.get("writer") or settings.get("writer") or "local")
+    log = jobs.log_path(project_dir, job)
+    if choice not in ("", "local"):
+        lane = None
+    if choice in ("", "local"):
+        # Only the local writer needs the card; Claude leaves Comfy running.
+        lane = lane or lane_service.client(cfg, log)
+        hotswap.make_room(cfg, "storyboard", lane=lane,
+                          comfy=comfy_service.client(cfg, log), params=params, log=log)
+    try:
+        writer = writers.choose(choice, lane=lane, model_path=cfg.paths.get("lane_model"),
+                                claude_model=params.get("model") or settings.get("model"),
+                                effort=params.get("effort") or settings.get("effort")
+                                or "medium")
+        shots, report = storyboard_mod.storyboard(
+            paragraphs, numbers, writer=writer, subject=subject, style=style,
+            brief_text=(project.data.get("prompts") or {}).get("storyboard"))
+    except (storyboard_mod.StoryboardError, writers.WriterError) as exc:
+        raise ExecutorUnavailable(str(exc)) from exc
+    finally:
+        if lane is not None:
+            lane.stop()
+    _abort_if_cancelled(project_dir, job["id"])
+
+    if shots_path.exists():
+        director_mod.backup(shots_path)
+
+        def replace_all(current):
+            current[:] = shots
+        shotfile.update(shots_path, replace_all)
+    else:
+        shotfile.create(shots_path, shots)
+
+    words = report["narration_words"]
+    note = "; it needed one correction" if report["corrected"] else ""
+    return (f"storyboard by {report['writer']}: {report['shots']} shot(s), narration "
+            f"{words[0]}-{words[1]} words a shot{note}")
+
+
 def assemble(project_dir: Path, job: dict, cfg) -> str:
     """Cut the part's film from what is on disk, honouring takes.json and edits.json."""
     folder = _workspace(project_dir, job.get("part") or "")
@@ -581,6 +659,7 @@ def _abort_if_cancelled(project_dir: Path, job_id: str) -> None:
 
 
 EXECUTORS = {
+    "storyboard": storyboard,
     "keyframes": keyframes,
     "motion": motion,
     "voice": voice,

@@ -195,9 +195,14 @@
         `/api/projects/${state.pid}/parts/${encodeURIComponent(partId)}/timeline`);
     } catch (error) {
       state.timeline = null;
-      $("#part-sub").textContent = "this part has no workspace yet";
-      $("#part-body").innerHTML = `<p class="empty">${esc(error.message)}</p>
-        <p class="empty">Paste the folder in Setup, then Attach, and this part gets a board.</p>`;
+      $("#part-sub").textContent = "this part has no shots yet";
+      $("#part-body").innerHTML = `<p class="empty">Storyboard it: the book's words are cut
+        into shots and each shot gets its pictures described. It runs on the worker and
+        takes about a minute.</p>
+        <p><button id="sb-go" class="primary">Storyboard this part</button>
+        <span id="sb-status" class="empty"></span></p>
+        <p class="empty">Or attach an existing workspace in Setup.</p>`;
+      $("#sb-go").onclick = () => queueStoryboard(partId);
       renderPartFoot();
       return;
     }
@@ -207,6 +212,21 @@
       clock(state.timeline.total_secs),
     ].join(" · ");
     renderPart();
+  }
+
+  async function queueStoryboard(partId) {
+    const form = new FormData();
+    form.append("kind", "storyboard");
+    form.append("targets", "all");
+    $("#sb-go").disabled = true;
+    try {
+      await api(`/api/projects/${state.pid}/parts/${encodeURIComponent(partId)}/jobs`,
+        { method: "POST", body: form });
+      $("#sb-status").textContent = "Queued. The worker will write this part's shots.";
+    } catch (error) {
+      $("#sb-go").disabled = false;
+      $("#sb-status").textContent = `Could not queue it: ${error.message}`;
+    }
   }
 
   function clock(seconds) {

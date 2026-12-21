@@ -91,12 +91,15 @@ class Lane:
 
     # -- work ----------------------------------------------------------
     def chat(self, messages: list[dict], *, temperature: float = 0.6,
-             max_tokens: int = 900) -> str:
+             max_tokens: int = 900, response_format: dict | None = None) -> str:
+        """The reply text. `response_format` (a JSON schema) makes llama-server hold the
+        reply to that shape while it generates."""
+        payload = {"model": ALIAS, "temperature": temperature, "max_tokens": max_tokens,
+                   "stream": False, "messages": messages}
+        if response_format is not None:
+            payload["response_format"] = response_format
         try:
-            response = self.post_json(f"{self.base_url}/v1/chat/completions", {
-                "model": ALIAS, "temperature": temperature, "max_tokens": max_tokens,
-                "stream": False, "messages": messages,
-            })
+            response = self.post_json(f"{self.base_url}/v1/chat/completions", payload)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:400]
             raise LaneError(f"the lane rejected the request: {detail}") from exc

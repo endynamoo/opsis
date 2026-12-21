@@ -204,6 +204,19 @@ when that copy is stale.
   paragraphs and parts.
 
 ### Added
+- **Storyboard a part.** A part with no shots now has a "Storyboard this part" button.
+  The storyboard model gets a plain brief and the passage as numbered sentences; it
+  decides where each shot starts and ends and writes its scene, camera move and beats.
+  The narration is copied exactly from the book (paragraph numbers, references and
+  footnotes are not read out), and each shot is checked: every sentence once, in order,
+  40 to 90 spoken words, two or three beats. A storyboard that breaks the brief gets one
+  correction; if it still breaks it, the job fails and says so rather than writing it.
+  The writer is the local lane by default, or Claude for a project that opts in
+  (`"storyboard": {"writer": "claude"}`; the passage is sent to Anthropic, and the
+  `anthropic` package from `requirements-claude.txt` is needed). Claude needs no
+  graphics card, so it does not stop a render. A first storyboard puts the part's
+  workspace inside the project; a part that already has shots is left alone unless the
+  job is forced, and then the old file is backed up.
 - **A part's workspace can live inside the project.** Attaching a workspace now offers
   "Copy into the project" (on by default): the folder is copied to
   `<project>/parts/<part>/` and the part points at the copy, so moving or deleting the
