@@ -36,7 +36,7 @@ what the suite imports and what CI installs.
 & ".venv\Scripts\python.exe" -m unittest discover -s tests -t . -v
 ```
 
-Expected: `OK` (428 tests when this page was last updated). Four OCR tests skip where
+Expected: `OK` (610 tests on 2026-12-22). Four OCR tests skip where
 `winsdk` or a Windows OCR language pack is absent, and the timeline tests skip without
 ffmpeg.
 
