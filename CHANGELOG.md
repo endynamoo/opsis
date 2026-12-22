@@ -159,6 +159,10 @@ when that copy is stale.
   thing to try.
 
 ### Changed
+- **The README is rebuilt.** It now says what works today and what is not done yet
+  (narration has never run on the GPU, storyboarding a part is new), how a book moves
+  through storyboard, keyframes, motion, narration and assembly, and how Opsis is built
+  with Claude Code, tests and CI.
 - **The front door is one thing.** Opening Opsis is now a single drop target — "Drop a book ·
   PDF · EPUB · DOCX · a scan · text · a link" — with the name, part size, paste and link fields
   folded away underneath and the films moved to the rail, where they already were. Nothing to
