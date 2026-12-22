@@ -79,7 +79,7 @@ entry, so the benchmark matrix below is a parameter change, not a code change.
 
 ## Measured on the author's machine
 
-RX 9070 XT, 16 GB, ROCm 7.14. Peak is Comfy's own line
+RX 9070 XT, 16 GB, ROCm. Peak is Comfy's own line
 (`[Sampling] Max allocated memory`), wall time is the job's start-to-finish.
 
 | run | settings | peak | wall | outcome |

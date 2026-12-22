@@ -170,7 +170,7 @@ crash is never silent.
 
 ## Testing
 
-`python -m unittest discover -s tests -t .` — 428 tests at the time of writing, no GPU, no Comfy, no models.
+`python -m unittest discover -s tests -t .` — 610 tests on 2026-12-22, no GPU, no Comfy, no models.
 Media tests generate their own fixtures with ffmpeg `lavfi`; Comfy and ffmpeg are
 injected as fakes where the real thing would be heavy. CI runs the same command on
 `windows-latest` with ffmpeg installed.

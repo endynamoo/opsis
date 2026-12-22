@@ -354,6 +354,10 @@ when that copy is stale.
 
 ### Fixed
 
+- **Stale facts in the docs are corrected.** The version the app reports is 0.1.1, the tag it
+  shipped as (it still said 0.1.0); INSTALL, ARCHITECTURE and STATUS give today's 610 tests
+  instead of 428; and the measurement line in models.md no longer names a ROCm version that
+  could not be confirmed ("7.14" was the 7.14 GB peak from the same table).
 - **ComfyUI no longer disappears in the middle of a render without a word.** A motion
   job used to die with "Comfy stopped answering" and nothing to explain it. The worker
   now keeps exactly one ComfyUI: it takes over the one already running, clears away any
