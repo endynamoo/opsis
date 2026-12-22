@@ -1,12 +1,10 @@
 # Opsis
 
-A Windows desktop studio that turns a book into a short animated film, with every model
-running locally on one consumer GPU.
-
-![licence](https://img.shields.io/badge/licence-MIT-green)
-![status](https://img.shields.io/badge/version-0.1.0--pre--alpha-orange)
-![platform](https://img.shields.io/badge/platform-Windows%2011%20%C2%B7%20ROCm-6f6a5f)
-[![windows](https://github.com/endynamoo/opsis/actions/workflows/windows.yml/badge.svg)](https://github.com/endynamoo/opsis/actions/workflows/windows.yml)
+Opsis is a Windows desktop studio that turns a book into a short film. You drop in a
+book; Opsis splits it into chapters and parts, storyboards each part into shots and
+beats, paints a keyframe for every beat, sets it in motion, reads the narration, and cuts
+the film. Every render is kept as a take, and the timeline lets you choose which take the
+film uses.
 
 <p>
   <img src="docs/mockups/assets/shot03_b0.jpg" width="32%" alt="Keyframe: Faraday holds a copper dish as a spark leaps from it">
@@ -14,92 +12,118 @@ running locally on one consumer GPU.
   <img src="docs/mockups/assets/shot03_b2.jpg" width="32%" alt="Keyframe from the same shot, third beat">
 </p>
 
-*Three keyframes from shot 3 of the first rendered part, Michael Faraday's* Researches
-*(Project Gutenberg text), painted by FLUX.2 klein 4B. They are reduced copies kept with
-the design mockups in [`docs/mockups/`](docs/mockups/).*
+*Three keyframes from shot 3 of the first rendered part: chapter one of Michael Faraday's*
+Researches *(Project Gutenberg text), painted by FLUX.2 klein 4B. These are reduced
+copies kept with the design mockups in [`docs/mockups/`](docs/mockups/).*
 
 **ὄψις** (*opsis*) is "the spectacle", the visual element in Aristotle's list of what a
-play is made of. It is the sibling of [Rhapsode](https://github.com/endynamoo/rhapsode):
-Rhapsode speaks a book, Opsis stages it.
-
-## What it does
-
-- **Ingests the files people have.** PDF (text layer, or scanned pages through Windows'
-  built-in OCR), EPUB in spine order, DOCX, RTF, Markdown, HTML, images, pasted text or a
-  link. Links to private or loopback addresses are refused.
-- **Finds chapters and sizes the work.** Heading detection splits the book into chapters;
-  you choose how many paragraphs make a *part*, and a part is the unit that gets rendered.
-- **Plans, paints, moves and speaks.** A director model writes the beats and prompts for
-  each shot, FLUX.2 klein paints a keyframe per beat, Wan 2.2 A14B turns keyframes into
-  motion, and Chatterbox Turbo reads the narration.
-- **A timeline, not a log.** Picture, narration and script on one clock. Every beat is a
-  block as wide as the beat really is, hatched where there is no clip yet, and flagged
-  when its clip is too short.
-- **Takes are kept.** A re-render never overwrites: `m03_2_t1.mp4` sits beside the
-  original, `takes.json` records which one the film uses, and switching takes moves a
-  pointer, not a file.
-- **Re-renders only what changed.** Select a span of beats and ask for keyframes, motion
-  or voice; each request becomes a job. Assembly with ffmpeg honours the chosen takes and
-  per-beat handling (slow motion, ping-pong, freeze, trim) and re-encodes only the shots
-  whose inputs changed.
-- **The window never holds the GPU.** The app writes job files; a separate worker,
-  started as a scheduled task, runs them. Closing the window cannot kill a render.
-
-Everything is local: models, workspaces, films and the job queue are files on the
-machine. Nothing is uploaded.
-
-## Pipeline
-
-| stage | what happens | model or tool | licence (as recorded in [docs/models.md](docs/models.md) and [THIRD_PARTY.md](THIRD_PARTY.md)) |
-|---|---|---|---|
-| ingest | text out of the source file or link | pypdfium2, python-docx, trafilatura, BeautifulSoup, Windows.Media.Ocr | permissive; see [docs/licenses.md](docs/licenses.md) |
-| segment | chapters, then parts of *N* paragraphs | vendored segmenter (`opsis/pipeline/segment.py`) | MIT (this repo) |
-| direct | beats and prompts for each shot | Qwen3-4B-Instruct-2507 GGUF through `llama-server` | Apache-2.0 |
-| keyframes | one still per beat | FLUX.2 klein 4B (bf16, or a Q4 GGUF) | Apache-2.0 |
-| motion | a clip per beat from its keyframe | Wan 2.2 I2V A14B GGUF + Wan2.2-Lightning 4-step LoRA, run in ComfyUI | Apache-2.0 (weights); ComfyUI is GPL-3.0, run from its own checkout and not bundled |
-| motion: text encoder, VAE | | `Kijai/WanVideo_comfy` conversions | not declared by that repo (the upstream models are Apache-2.0); see the known gap in docs/models.md |
-| narration | speech for each shot | Chatterbox Turbo | not yet recorded in the repo's licence docs |
-| assemble | the film, re-cutting only changed shots | ffmpeg (external program) | GPL/LGPL depending on the build; invoked, not linked or redistributed |
-
-Model weights are downloaded, never committed. Policy: every asset must carry a declared
-licence that permits redistribution and commercial use;
-[docs/models.md](docs/models.md) lists sources, quantisations and the hashes that were
-verified.
+play is made of. Opsis is the sibling of [Rhapsode](https://github.com/endynamoo/rhapsode):
+Rhapsode reads a book aloud, Opsis stages it.
 
 ## Status
 
-**v0.1.0, pre-alpha.** It runs on one machine: Windows 11, an AMD RX 9070 XT (16 GB) on
-ROCm, with the model interpreters already installed. There is no installer and no support
-for other machines yet.
+**Pre-alpha.** The latest tag is `v0.1.1` (2026-11-17); everything merged since then is
+listed under *Unreleased* in [CHANGELOG.md](CHANGELOG.md). Opsis runs on one machine:
+Windows 11 with an AMD RX 9070 XT (16 GB) on ROCm. There is no installer, and no other
+machine is supported yet. [docs/STATUS.md](docs/STATUS.md) is the live board.
 
-What has been done with it, from [docs/STATUS.md](docs/STATUS.md):
+What works today:
 
-- **Chapter one, paragraphs 1–13, of Faraday's *Researches*** (one part, workspace
-  `ch01_1-13`), opened in the cockpit: 22 shots, 52 beats, 412.8 s on the timeline, and a 100 MB
-  assembled film.
-- **Motion** rendered by Opsis's own worker: Wan 2.2 A14B at Q3_K_M, 4 steps, a 49-frame
-  clip at 7.14 GB peak VRAM in 4.2 minutes.
-- **Keyframes** re-rendered on the q4 GGUF of FLUX.2 klein (2.43 GB, about 7 s a frame).
+- **Ingest and parts.** Books come in as PDF (text layer, or scanned pages through
+  Windows' built-in OCR), EPUB, DOCX, RTF, Markdown, HTML, plain text, images, pasted text
+  or a link. Links to private or loopback addresses are refused. Chapters appear at once,
+  split into parts of a chosen number of paragraphs (13 by default).
+- **The cockpit.** Story, Timeline, Takes and Film tabs for one part. A simpler board of
+  part tiles opens each part as Words, Pictures and Film.
+- **Takes, jobs and the worker.** Re-renders become jobs; the worker runs them outside
+  the app, and each new motion clip is recorded as a take.
+- **Motion.** Wan 2.2 I2V A14B has rendered beats through Opsis's own worker on the
+  16 GB card.
+- **Keyframes.** FLUX.2 klein 4B has re-rendered keyframes from the q4 GGUF.
+- **Assembly.** ffmpeg cuts the film as a job, using the chosen takes and re-encoding
+  only the shots whose inputs changed.
+- **Director and continuity.** A shot's beats can be rewritten by hand or by the Director
+  job. A continuity check compares a part's beats with facts from earlier in the book; its
+  findings are advice and never block a render.
 
-| area | state |
-|---|---|
-| ingest, segmentation, parts | works, tested |
-| project store, config, health | works, tested |
-| cockpit: timeline, takes, details, media | works, tested |
-| jobs and the worker outside the app | works, tested |
-| assemble as a job | works, tested |
-| motion (Wan 2.2 A14B) | proven on the GPU, one clip at a time |
-| keyframes (FLUX.2 klein) | proven on the q4 GGUF |
-| narration from Opsis's own `narration.py` | written and unit-tested, not yet run on the GPU |
+What is not done:
 
-The test suite (stdlib `unittest`, no GPU, no models) runs on `windows-latest` in CI.
+- **Narration has never run on the GPU.** `opsis/pipeline/narration.py` is written and
+  unit-tested, but it has not produced a voice track yet. It is the last unproven
+  renderer.
+- **Storyboarding a part from the book is new.** The "Storyboard this part" job was added
+  after the last status update and is covered by tests. The part shown above was
+  storyboarded by the earlier FaradayFilm scripts and attached as a workspace.
+- **Clips are capped at 97 frames.** Beats longer than a clip are slowed down or
+  ping-ponged to fill their time. Longer clips need a change to the motion graph.
+- **No packaging (M7).** No `Opsis.exe`, no installer, and two of the render
+  interpreters still live in temporary folders on the author's machine.
+- **Assembly has no per-shot progress (M6).** The Film tab plays the result when the job
+  ends.
 
-## Install and run from source
+## How it works
 
-Requirements: Windows 11, Python 3.12, ffmpeg on `PATH`. Rendering additionally needs a
-16 GB GPU, ComfyUI and the model weights listed in [docs/models.md](docs/models.md);
-the app itself, ingest, the timeline and the tests run without any of them (OCR tests
-skip without the Windows OCR package, timeline tests without ffmpeg).
+A book becomes a project. A project has chapters, a chapter has parts, and a part is the
+unit that gets rendered. Each part has a workspace folder that holds its storyboard,
+renders and film.
+
+| stage | what happens | done by |
+|---|---|---|
+| ingest | text out of the file or link | pypdfium2, python-docx, trafilatura, BeautifulSoup, Windows.Media.Ocr |
+| segment | chapters by heading detection, then parts of *N* paragraphs | `opsis/segment.py` |
+| storyboard | shots, each with a scene, a camera move, narration copied from the book and two or three beats | `storyboard` job; Qwen3-4B-Instruct-2507 through `llama-server`, or Claude for a project that opts in |
+| keyframes | one still per beat | FLUX.2 klein 4B |
+| motion | one clip per beat, from its keyframe | Wan 2.2 I2V A14B (GGUF) with the Wan2.2-Lightning 4-step LoRA, run in ComfyUI |
+| narration | one voice track per shot | Chatterbox Turbo |
+| assemble | the film, from the current takes | ffmpeg |
+
+Keyframes, motion and narration render on the local GPU. The storyboard is written by
+the local model unless a project sets `"storyboard": {"writer": "claude"}`; then the
+part's text is sent to Anthropic, and the optional `anthropic` package from
+[`requirements-claude.txt`](requirements-claude.txt) is needed. Sources and licences of
+every model are in [docs/models.md](docs/models.md).
+
+**Shots and beats.** A part's storyboard is `shots.json`. Narration is rendered per shot,
+and each shot is cut into beats at the pauses in its narration, so every beat has a
+*wanted* length: the time it fills on screen.
+
+**Takes never overwrite.** A re-render of beat `03_2` writes `m03_2_t1.mp4` next to the
+original. `takes.json` records which take the film uses, so switching takes moves a
+pointer, not a file.
+
+**The timeline.** Picture, narration and script share one clock. Each beat is a block as
+wide as its wanted length, hatched where it has no clip yet. Its handling says how the
+clip fills that time: it fits, it is slowed, it is ping-ponged, or a still frame stands in.
+`edits.json` overrides the handling per beat (slow, ping-pong, freeze) and can trim a
+take. Select a span of beats and ask for new keyframes, motion or voice; each request
+becomes a job.
+
+**The worker lives outside the app.** The app never touches the GPU. It writes job files
+under the project's `jobs/` folder; a separate worker, started as a scheduled task, claims
+them oldest first, across every project, and runs them. Closing the window cannot kill a
+render. Only the model a job needs is kept on the card. A cancel stops the job's process,
+or takes the render out of ComfyUI.
+
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Requirements
+
+For the app, ingest, the timeline and the tests:
+
+- Windows 11 (the OCR, the scheduled-task worker and the process handling are
+  Windows-specific)
+- Python 3.12, and [uv](https://docs.astral.sh/uv/) or another way to make a virtual
+  environment
+- ffmpeg and ffprobe on `PATH`
+
+For rendering, in addition:
+
+- a 16 GB GPU (only an AMD RX 9070 XT on ROCm has been tried)
+- ComfyUI, from its own checkout
+- the model weights and interpreters listed in [docs/models.md](docs/models.md) and
+  [docs/INSTALL.md](docs/INSTALL.md)
+
+## Install and run
 
 ```powershell
 git clone https://github.com/endynamoo/opsis.git
@@ -109,15 +133,9 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .\launch.ps1
 ```
 
-The window opens on the launcher. Create a project by dropping a book, then open a part.
-The UI is also served at `http://127.0.0.1:8765/` (or the next free port up to 8769).
-
-Run the tests:
-
-```powershell
-uv pip install --python .venv\Scripts\python.exe -r requirements-test.txt
-.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
-```
+`launch.ps1` starts the server on the first free port from 8765 to 8769 and opens the
+window. The same UI is served at `http://127.0.0.1:<port>/`. Drop a book on the front
+page to create a project.
 
 Renders need the worker, registered as a scheduled task:
 
@@ -125,74 +143,110 @@ Renders need the worker, registered as a scheduled task:
 powershell -ExecutionPolicy Bypass -File scripts\install_worker_task.ps1
 ```
 
-Every external path (ComfyUI, the model interpreters, `llama-server`, the GGUF files) is
-a key in `%LOCALAPPDATA%\Opsis\config.json`. The defaults match the author's machine, so
-on any other machine you set them yourself; `/api/health` and the window list anything
+For a one-click start, `scripts\install_server_task.ps1` registers and starts the server
+as the `OpsisServer` scheduled task on port 8792, and `scripts\install_shortcut.ps1` puts
+an *Opsis* shortcut on the desktop and in the Start menu. The shortcut starts that task
+if it is not running, then opens the app.
+
+Every external path (ComfyUI, the model interpreters, `llama-server`, the model files) is
+a key in `%LOCALAPPDATA%\Opsis\config.json`. The defaults are the author's layout, so on
+any other machine you set them yourself; `/api/health` and the window list anything
 missing. Full steps: [docs/INSTALL.md](docs/INSTALL.md).
+
+## Tests
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe -r requirements-test.txt
+.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
+```
+
+The suite uses stdlib `unittest` and needs no GPU, ComfyUI or models. CI runs it on
+`windows-latest` for every pull request and every push to `main`, `testing` and
+`stable`. OCR tests skip without the Windows OCR package, and timeline tests skip without
+ffmpeg.
 
 ## Known limits
 
-- **One machine.** Interpreter and model paths default to the author's layout, the
-  keyframe and narration interpreters live in throwaway virtual environments, and nothing
-  provisions a second machine (milestone M7 in [docs/STATUS.md](docs/STATUS.md)).
+- **One machine.** Interpreter and model paths default to the author's layout, and
+  nothing sets up a second machine.
 - **One model on the card at a time.** On 16 GB, motion, keyframes, narration and the
-  director model take turns; the worker unloads one before loading the next.
-- **Slow.** Motion is minutes per beat (4.2 minutes for the measured 49-frame clip), and
-  the part above has 52 beats.
-- **Chapter mapping is manual.** Automatic segmentation of the Gutenberg text did not match
+  storyboard model take turns; the worker unloads one before loading the next.
+- **Slow.** Motion takes minutes per beat, and a part has dozens of beats.
+- **Chapter mapping can be wrong.** On the Faraday text, heading detection did not find
   the book's real chapters, so the rendered workspace was attached to a part by hand.
-- **One house style.** The look and voice come from the project's settings; there is no
-  director panel in the UI yet (M5).
-- **Two licence gaps** are open: the text encoder and VAE conversions declare no licence,
-  and Chatterbox Turbo's licence is not yet recorded in the repo.
-- **Windows only.** The OCR, the scheduled-task worker and the process handling are
-  Windows-specific.
+- **Two licence gaps are open.** The text encoder and VAE conversions used for motion
+  declare no licence, and Chatterbox Turbo's licence is not yet recorded. Both are
+  written up in [docs/models.md](docs/models.md).
 
-## Where things live
+## How it is built
+
+Opsis is software I wanted to exist, and I built it end to end with Claude and Claude
+Code. I decide what Opsis should be, what ships and when a build is promoted. Claude Code
+sessions write the code, the tests and the docs.
+
+The rules that keep that honest live in the repository:
+
+- [AGENTS.md](AGENTS.md) holds the standing rules every session reads first: the app
+  never talks to the GPU, continuity findings never block a render, user data is never
+  deleted, and a change without a test run is not done.
+- Each session works on its own branch, and in its own git worktree when other sessions
+  are active, so parallel sessions cannot overwrite each other
+  ([docs/CONCURRENCY.md](docs/CONCURRENCY.md)).
+- Changes land on `main` through pull requests, and CI runs the full suite on Windows for
+  every pull request.
+- `main` moves to `testing` and `stable` only by fast-forward, through
+  `scripts/promote.ps1`, and only by my decision ([docs/BRANCHING.md](docs/BRANCHING.md)).
+- [CHANGELOG.md](CHANGELOG.md) is updated in the same commit as the change it describes.
+
+Tests and CI decide whether a change works. Read the code before relying on it,
+especially the parts that fetch links, run subprocesses or stop processes.
+
+## Repository layout
 
 ```
 app.py                 desktop window (pywebview): starts the server, opens the UI
-opsis/                 the app: config, ingest, segment, store, takes, jobs, worker, comfy
-opsis/pipeline/        render code: director, keyframes, a14b, ti2v, narration,
+opsis/                 the app: config, ingest, segment, store, takes, jobs, worker,
+                       ComfyUI lifecycle, storyboard writers, continuity
+opsis/pipeline/        render code: storyboard, director, keyframes, a14b, narration,
                        segment, segcut, subs, assemble
-web/                   the UI (plain HTML/CSS/JS, served by FastAPI)
+web/                   the UI (plain HTML, CSS and JavaScript, served by FastAPI)
 tests/                 stdlib unittest; no GPU, no ComfyUI, no models
-scripts/               launcher, worker and server scheduled tasks, branch promotion
-tools/                 licence and model audits, VRAM probe, changelog renderer
-docs/                  install, architecture, status, usage, models, licences, design
-%LOCALAPPDATA%\Opsis\  config.json, projects/<slug>/, worker.json, worker.stop
+scripts/               launcher, worker and server scheduled tasks, shortcut, promotion
+tools/                 licence and model audits, VRAM probe, smoke render, changelog renderer
+docs/                  install, usage, architecture, status, models, licences, design
+%LOCALAPPDATA%\Opsis\  config.json, projects\<slug>\, worker.json, worker.log
 ```
 
 ## Documentation
 
 | | |
 |---|---|
-| [docs/INSTALL.md](docs/INSTALL.md) | environment, running the app and the worker, paths |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, data model, API, worker, GPU policy |
-| [docs/STATUS.md](docs/STATUS.md) | what works now, what is blocked, what is next |
-| [docs/USAGE.md](docs/USAGE.md) | the cockpit, keyboard, jobs, takes |
-| [docs/models.md](docs/models.md) | model stack, quantisation ladder, measurements, licence provenance |
+| [docs/INSTALL.md](docs/INSTALL.md) | environment, running the app and the worker, every config path |
+| [docs/USAGE.md](docs/USAGE.md) | projects, workspaces, the cockpit, jobs and takes |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, data model, worker, security boundaries |
+| [docs/STATUS.md](docs/STATUS.md) | milestones, what has been measured, what is open |
+| [docs/models.md](docs/models.md) | model stack, quantisation, measurements, licence provenance |
 | [docs/licenses.md](docs/licenses.md) | Python dependency licences and the policy |
 | [docs/comfy-reliability.md](docs/comfy-reliability.md) | why renders died, and how ComfyUI is supervised now |
-| [docs/BRANCHING.md](docs/BRANCHING.md) | the `main → testing → stable` ladder |
-| [docs/superpowers/specs/](docs/superpowers/specs/) | the design document |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) | how changes are reviewed · rules for coding agents |
+| [docs/BRANCHING.md](docs/BRANCHING.md) | the `main` → `testing` → `stable` ladder |
+| [docs/superpowers/specs/](docs/superpowers/specs/) | the original design document |
+| [THIRD_PARTY.md](THIRD_PARTY.md) | third-party code and assets |
+
+## Contributing and bugs
+
+Bug reports are welcome. Say which branch or tag you ran, what you did, what you
+expected, and paste the end of the log (`%LOCALAPPDATA%\Opsis\worker.log`, the job's
+`jobs\<id>.log`, or `crash.log`). The issue templates ask for the same. Pull requests
+are read; small fixes with a test have the best chance. Rendering only runs end to end on
+one machine, so a rendering change may wait until it can be tried there. Details:
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Related projects
 
-- [Rhapsode](https://github.com/endynamoo/rhapsode): local text-to-speech reader for PDF,
-  EPUB and scanned pages. Opsis's ingest, OCR and process handling were adapted from it.
-- [Poiesis](https://github.com/endynamoo/poiesis): the author's portfolio site, live at
+- [Rhapsode](https://github.com/endynamoo/rhapsode) reads PDF, EPUB and scanned pages
+  aloud. Opsis's ingest, OCR and process handling were adapted from it.
+- [Poiesis](https://github.com/endynamoo/poiesis) is the author's portfolio site, live at
   <https://endynamoo.github.io/poiesis/>.
-
-## How it's built
-
-Opsis is AI-written software with a human director. One person set the architecture, the
-rules in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md), and every decision
-about what ships; AI coding agents wrote most of the code in supervised sessions, on
-branches, through pull requests. The tests, CI and the docs above are there so the claims
-in this README can be checked. Read the code before relying on it, especially the parts
-that fetch links, run subprocesses or stop processes.
 
 ## Licence
 
@@ -220,6 +274,6 @@ Newest first. The full history is in [CHANGELOG.md](CHANGELOG.md); this block is
 
 - Dependency refresh: fastapi, pillow, pypdfium2 and python-multipart.
 
-*...and 90 more entries in [CHANGELOG.md](CHANGELOG.md).*
+*...and 91 more entries in [CHANGELOG.md](CHANGELOG.md).*
 
 <!-- CHANGELOG:END -->
